@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 return [
     'name' => 'LiveCamForge',
-    'version' => '1.0.1',
+    'version' => '1.1.0',
     'debug' => false,
     'demo_mode' => ['enabled' => false],
     'timezone' => 'Europe/Rome',

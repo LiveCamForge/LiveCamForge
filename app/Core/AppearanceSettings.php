@@ -9,6 +9,8 @@ use InvalidArgumentException;
 
 final class AppearanceSettings
 {
+    private const DISPLAY_MODES = ['catalog', 'catalog_random', 'random_only'];
+
     private const COLORS = [
         'primary' => '#ff3d83',
         'accent' => '#7757ff',
@@ -195,6 +197,28 @@ final class AppearanceSettings
 
         return [
             'site_name' => $this->boundedValue('site.name', (string) $this->config->get('name', 'LiveCamForge'), 80),
+            'display_mode' => $this->displayMode(),
+            'random_navigation_label' => $this->boundedValue('appearance.random.navigation_label', 'Random Cam', 60),
+            'random_page_title' => $this->boundedValue('appearance.random.page_title', 'Random Live Cam', 120),
+            'random_page_subtitle' => $this->boundedValue('appearance.random.page_subtitle', 'Discover someone live right now.', 220),
+            'random_slug' => $this->randomSlug(),
+            'random_show_name' => $this->value('appearance.random.show_name', '1') !== '0',
+            'random_show_age' => $this->value('appearance.random.show_age', '1') !== '0',
+            'random_show_country' => $this->value('appearance.random.show_country', '1') !== '0',
+            'random_show_tags' => $this->value('appearance.random.show_tags', '0') !== '0',
+            'random_show_provider' => $this->value('appearance.random.show_provider', '0') !== '0',
+            'random_mobile_swipe' => $this->value('appearance.random.mobile_swipe', '1') !== '0',
+            'random_next_label' => $this->boundedValue('appearance.random.next_label', 'Next Cam', 60),
+            'random_join_label' => $this->boundedValue('appearance.random.join_label', 'Join Chat', 60),
+            'random_show_issue' => $this->value('appearance.random.show_issue', '1') !== '0',
+            'adblock_warning_enabled' => $this->value('appearance.adblock.enabled', '1') !== '0',
+            'adblock_warning_mode' => in_array($this->value('appearance.adblock.mode', 'detected'), ['detected', 'playback_error'], true) ? $this->value('appearance.adblock.mode', 'detected') : 'detected',
+            'adblock_warning_message' => $this->boundedValue('appearance.adblock.message', '', 400),
+            'random_popular_boost_interval' => max(0, min(100, (int) $this->value('appearance.random.popular_boost_interval', '5'))),
+            'random_popular_pool_size' => max(1, min(500, (int) $this->value('appearance.random.popular_pool_size', '50'))),
+            'random_show_catalog_cta' => $this->value('appearance.random.show_catalog_cta', '1') !== '0',
+            'random_catalog_cta_button' => $this->boundedValue('appearance.random.catalog_cta_button', 'Try Random Cam', 60),
+            'random_show_browse_catalog' => $this->value('appearance.random.show_browse_catalog', '1') !== '0',
             'logo_file' => $this->safeFilename($this->settings->get('branding.logo_file')),
             'favicon_file' => $this->safeFilename($this->settings->get('branding.favicon_file')),
             'colors' => $colors,
@@ -236,6 +260,29 @@ final class AppearanceSettings
             throw new InvalidArgumentException('font');
         }
 
+        $displayMode = (string) ($input['display_mode'] ?? 'catalog');
+        if (!in_array($displayMode, self::DISPLAY_MODES, true)) {
+            throw new InvalidArgumentException('display_mode');
+        }
+        $randomSlug = strtolower(trim((string) ($input['random_slug'] ?? 'random')));
+        if (preg_match('/^[a-z0-9][a-z0-9-]{0,60}$/', $randomSlug) !== 1) {
+            throw new InvalidArgumentException('random_slug');
+        }
+
+        $randomPopularBoostInterval = filter_var($input['random_popular_boost_interval'] ?? 5, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 100]]);
+        if ($randomPopularBoostInterval === false) {
+            throw new InvalidArgumentException('random_popular_boost_interval');
+        }
+        $randomPopularPoolSize = filter_var($input['random_popular_pool_size'] ?? 50, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 500]]);
+        if ($randomPopularPoolSize === false) {
+            throw new InvalidArgumentException('random_popular_pool_size');
+        }
+
+        $adblockMode = (string) ($input['adblock_warning_mode'] ?? 'detected');
+        if (!in_array($adblockMode, ['detected', 'playback_error'], true)) {
+            throw new InvalidArgumentException('adblock_warning_mode');
+        }
+
         $cardStyle = (string) ($input['card_style'] ?? 'default');
         if (!array_key_exists($cardStyle, self::CARD_STYLES)) {
             throw new InvalidArgumentException('card_style');
@@ -243,6 +290,28 @@ final class AppearanceSettings
 
         $values = [
             'site.name' => $siteName,
+            'appearance.display_mode' => $displayMode,
+            'appearance.random.navigation_label' => self::requiredText($input['random_navigation_label'] ?? 'Random Cam', 60),
+            'appearance.random.page_title' => self::requiredText($input['random_page_title'] ?? 'Random Live Cam', 120),
+            'appearance.random.page_subtitle' => self::optionalText($input['random_page_subtitle'] ?? '', 220),
+            'appearance.random.slug' => $randomSlug,
+            'appearance.random.show_name' => isset($input['random_show_name']) ? '1' : '0',
+            'appearance.random.show_age' => isset($input['random_show_age']) ? '1' : '0',
+            'appearance.random.show_country' => isset($input['random_show_country']) ? '1' : '0',
+            'appearance.random.show_tags' => isset($input['random_show_tags']) ? '1' : '0',
+            'appearance.random.show_provider' => isset($input['random_show_provider']) ? '1' : '0',
+            'appearance.random.mobile_swipe' => isset($input['random_mobile_swipe']) ? '1' : '0',
+            'appearance.random.next_label' => self::requiredText($input['random_next_label'] ?? 'Next Cam', 60),
+            'appearance.random.join_label' => self::requiredText($input['random_join_label'] ?? 'Join Chat', 60),
+            'appearance.random.show_issue' => isset($input['random_show_issue']) ? '1' : '0',
+            'appearance.adblock.enabled' => isset($input['adblock_warning_enabled']) ? '1' : '0',
+            'appearance.adblock.mode' => $adblockMode,
+            'appearance.adblock.message' => self::optionalText($input['adblock_warning_message'] ?? '', 400),
+            'appearance.random.popular_boost_interval' => (string) $randomPopularBoostInterval,
+            'appearance.random.popular_pool_size' => (string) $randomPopularPoolSize,
+            'appearance.random.show_catalog_cta' => isset($input['random_show_catalog_cta']) ? '1' : '0',
+            'appearance.random.catalog_cta_button' => self::requiredText($input['random_catalog_cta_button'] ?? 'Try Random Cam', 60),
+            'appearance.random.show_browse_catalog' => isset($input['random_show_browse_catalog']) ? '1' : '0',
             'appearance.font' => $font,
             'appearance.card_style' => $cardStyle,
             'appearance.show_hero' => isset($input['show_hero']) ? '1' : '0',
@@ -284,6 +353,28 @@ final class AppearanceSettings
     {
         $values = [
             'site.name' => null,
+            'appearance.display_mode' => null,
+            'appearance.random.navigation_label' => null,
+            'experience.providers.catalog' => null,
+            'experience.providers.random' => null,
+            'appearance.random.page_title' => null,
+            'appearance.random.page_subtitle' => null,
+            'appearance.random.slug' => null,
+            'appearance.random.show_name' => null,
+            'appearance.random.show_age' => null,
+            'appearance.random.show_country' => null,
+            'appearance.random.show_tags' => null,
+            'appearance.random.show_provider' => null,
+            'appearance.random.mobile_swipe' => null,
+            'appearance.random.next_label' => null,
+            'appearance.random.join_label' => null,
+            'appearance.random.show_issue' => null,
+            'appearance.adblock.enabled' => null,
+            'appearance.adblock.mode' => null,
+            'appearance.adblock.message' => null,
+            'appearance.random.show_catalog_cta' => null,
+            'appearance.random.catalog_cta_button' => null,
+            'appearance.random.show_browse_catalog' => null,
             'appearance.font' => null,
             'appearance.card_style' => null,
             'appearance.show_hero' => null,
@@ -297,6 +388,24 @@ final class AppearanceSettings
             }
         }
         $this->settings->setMany($values);
+    }
+
+
+    public static function displayModes(): array
+    {
+        return self::DISPLAY_MODES;
+    }
+
+    private function displayMode(): string
+    {
+        $mode = $this->value('appearance.display_mode', 'catalog');
+        return in_array($mode, self::DISPLAY_MODES, true) ? $mode : 'catalog';
+    }
+
+    private function randomSlug(): string
+    {
+        $slug = strtolower($this->value('appearance.random.slug', 'random'));
+        return preg_match('/^[a-z0-9][a-z0-9-]{0,60}$/', $slug) === 1 ? $slug : 'random';
     }
 
     public static function fontNames(): array

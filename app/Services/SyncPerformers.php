@@ -27,6 +27,7 @@ final class SyncPerformers
         private ?string $mediaCachePath = null,
         private array $allowedPerformerTypes = PerformerTypes::VALUES,
         private int $dbBatchSize = 200,
+        private ?NicheMembershipService $nicheMemberships = null,
     ) {
     }
 
@@ -74,6 +75,11 @@ final class SyncPerformers
                 SyncPerformanceProfiler::start('db.mark_offline');
                 $this->repository->markProviderOfflineBefore($this->provider->name(), $syncSeenSince);
                 SyncPerformanceProfiler::stop('db.mark_offline');
+                if ($this->nicheMemberships !== null) {
+                    SyncPerformanceProfiler::start('db.niche_memberships');
+                    $this->nicheMemberships->rebuildProviderFromPerformers($this->provider->name(), $performers);
+                    SyncPerformanceProfiler::stop('db.niche_memberships');
+                }
                 if ($this->provider instanceof DeletedPerformersProviderInterface) {
                     SyncPerformanceProfiler::start('db.delete_provider_removed');
                     $this->repository->deleteByUsernames(

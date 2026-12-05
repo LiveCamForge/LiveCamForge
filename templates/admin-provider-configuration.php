@@ -181,16 +181,9 @@
             <strong><?= e($translator->get('admin.configuration.postback_settings')) ?></strong>
             <label class="checkbox-field"><input type="checkbox" name="crakrevenue_postback_enabled" value="1" <?= $operationalValues['crakrevenue_postback_enabled'] ? 'checked' : '' ?>> <span><?= e($translator->get('admin.configuration.postback_enabled')) ?></span></label>
             <p><?= e($translator->get('admin.configuration.crakrevenue_postback_hint')) ?></p>
-            <?php $crakPostbackNames = array_values(array_filter($providerNames, static fn (string $name): bool => str_starts_with($name, 'crakrevenue_'))); ?>
-            <?php if ($crakPostbackNames !== []): ?>
-                <div class="postback-provider-list">
-                    <?php foreach ($crakPostbackNames as $crakPostbackName): ?>
-                        <div class="postback-endpoint"><strong><?= e($providerLabels[$crakPostbackName] ?? $availableProviderLabels[$crakPostbackName] ?? $crakPostbackName) ?></strong><code><?= e($postbackEndpoint . '?provider=' . rawurlencode($crakPostbackName)) ?></code></div>
-                    <?php endforeach; ?>
-                </div>
-            <?php else: ?>
-                <small><?= e($translator->get('admin.configuration.crakrevenue_postback_no_sources')) ?></small>
-            <?php endif; ?>
+            <div class="postback-provider-list">
+                <div class="postback-endpoint"><strong>CrakRevenue Global Postback</strong><code><?= e($postbackEndpoint . '?provider=crakrevenue') ?></code></div>
+            </div>
         </div>
         <div class="provider-config-subsection">
             <div class="provider-config-heading compact">

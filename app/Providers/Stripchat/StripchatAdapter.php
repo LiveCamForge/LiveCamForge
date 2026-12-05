@@ -243,6 +243,19 @@ final class StripchatAdapter implements ProviderInterface, DeletedPerformersProv
         $tags = [];
         foreach (is_array($row['tags'] ?? null) ? $row['tags'] : [] as $tag) {
             $tag = strtolower(trim((string) $tag));
+            if ($tag === '') {
+                continue;
+            }
+
+            // Stripchat exposes hierarchical tags such as "girls/anal" or
+            // "couples/blowjob". LiveCamForge normalizes provider-specific
+            // taxonomy to the leaf value so catalog tag filters and Niches can
+            // use the same provider-independent terms as the other adapters.
+            $separator = strrpos($tag, '/');
+            if ($separator !== false) {
+                $tag = trim(substr($tag, $separator + 1));
+            }
+
             if ($tag !== '' && strlen($tag) <= 100) {
                 $tags[$tag] = true;
             }

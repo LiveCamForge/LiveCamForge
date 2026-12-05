@@ -17,8 +17,12 @@ body { margin:0;background:radial-gradient(circle at 20% -10%,color-mix(in srgb,
 a { color:inherit; }
 .topbar { height:70px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 max(24px,calc((100vw - 1200px)/2));background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(12px);position:sticky;top:0;z-index:2; }
 .brand { display:inline-flex;align-items:center;gap:7px;text-decoration:none;font-weight:800;font-size:20px;min-width:0; }
-.brand-logo { display:block;max-width:190px;max-height:42px;width:auto;height:auto;object-fit:contain; }
+.brand-logo { display:block;max-width:260px;max-height:58px;width:auto;height:auto;object-fit:contain; }
 .topbar-actions { display:flex;align-items:center;gap:18px; }
+.topbar-primary { display:flex;align-items:center;gap:30px;min-width:0; }
+.topbar-public-actions { display:flex;align-items:center;gap:18px;min-width:0; }
+.topbar-public-actions .admin-link.active { color:var(--text); }
+.topbar-admin-actions { margin-left:auto; }
 .admin-link { font-size:13px;color:color-mix(in srgb,var(--purple) 45%,var(--text));text-decoration:none;font-weight:700; }
 .admin-link:hover { text-decoration:underline; }
 .status { font-size:13px;color:var(--muted); }
@@ -70,13 +74,21 @@ footer { text-align:center;color:var(--muted);font-size:12px;padding:50px; }
     .filters .button { grid-column:1/-1; }
 }
 
+@media(max-width:760px) {
+    .public-topbar { height:auto;min-height:70px;align-items:flex-start;gap:12px;padding-top:13px;padding-bottom:13px; }
+    .topbar-primary { align-items:flex-start;flex-direction:column;gap:7px; }
+    .topbar-public-actions { gap:14px;flex-wrap:wrap; }
+    .topbar-public-actions .admin-link { font-size:12px; }
+    .topbar-admin-actions { padding-top:4px; }
+}
+
 @media(max-width:560px) {
     .cards,.form-grid,.filters { grid-template-columns:1fr; }
     .wide { grid-column:auto; }
     .hero { padding-top:42px; }
     .topbar { padding:0 16px; }
     .status { display:none; }
-    .brand-logo { max-width:145px; }
+    .brand-logo { max-width:190px; }
 }
 
 /* First-run installer provider selection and setup UX (0.24.2). */

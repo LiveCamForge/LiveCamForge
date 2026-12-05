@@ -78,6 +78,7 @@
             <a href="?section=configuration" class="<?= $adminSection === 'configuration' ? 'active' : '' ?>"><?= e($translator->get('admin.nav.configuration')) ?></a>
             <a href="?section=catalog" class="<?= $adminSection === 'catalog' ? 'active' : '' ?>"><?= e($translator->get('admin.nav.catalog')) ?></a>
             <a href="?section=landings" class="<?= $adminSection === 'landings' ? 'active' : '' ?>"><?= e($translator->get('admin.nav.landings')) ?></a>
+            <a href="?section=niches" class="<?= $adminSection === 'niches' ? 'active' : '' ?>"><?= e($translator->get('admin.nav.niches')) ?></a>
             <a href="?section=conversions" class="<?= $adminSection === 'conversions' ? 'active' : '' ?>"><?= e($translator->get('admin.nav.conversions')) ?></a>
             <a href="?section=appearance" class="<?= $adminSection === 'appearance' ? 'active' : '' ?>"><?= e($translator->get('admin.nav.appearance')) ?></a>
         </nav>
@@ -281,6 +282,7 @@
 
         <section class="panel catalog-settings-panel">
             <h2><?= e($translator->get('admin.catalog_settings.presentation_title')) ?></h2>
+            <p><a href="?section=appearance"><?= e($translator->get('experience.providers')) ?></a>: <?= e($translator->get('experience.providers_hint')) ?></p>
 
                 <fieldset>
                     <legend><?= e($translator->get('admin.catalog_settings.source')) ?></legend>
@@ -335,6 +337,8 @@
         </form>
         <?php elseif ($adminSection === 'landings'): ?>
             <?php require $root . '/templates/admin-landings.php'; ?>
+        <?php elseif ($adminSection === 'niches'): ?>
+            <?php require $root . '/templates/admin-niches.php'; ?>
         <?php elseif ($adminSection === 'conversions'): ?>
         <section class="panel conversion-config-panel">
             <div>
@@ -343,7 +347,21 @@
                 <p><?= e($translator->get('admin.conversions.intro')) ?></p>
             </div>
             <div class="postback-provider-list">
-                <?php foreach ($postbackProviders as $name => $postback): ?>
+                <?php
+                $displayedCrakRevenuePostback = false;
+                foreach ($postbackProviders as $name => $postback):
+                    $isCrakRevenuePostback = str_starts_with($name, 'crakrevenue_');
+                    if ($isCrakRevenuePostback && $displayedCrakRevenuePostback) {
+                        continue;
+                    }
+                    if ($isCrakRevenuePostback) {
+                        $displayedCrakRevenuePostback = true;
+                        $postback = array_replace($postback, [
+                            'label' => 'CrakRevenue Global Postback',
+                            'endpoint' => $postbackEndpoint . '?provider=crakrevenue',
+                        ]);
+                    }
+                ?>
                     <div class="postback-endpoint">
                         <strong><?= e($postback['label']) ?></strong>
                         <span class="run-status <?= $postback['ready'] ? 'success' : 'failed' ?>">
@@ -540,6 +558,86 @@
                     </div>
                     <span class="language-pill"><?= e($translator->get('admin.appearance.language', ['language' => $translator->available()[$translator->locale()]['name'] ?? strtoupper($translator->locale())])) ?></span>
                 </div>
+
+                <fieldset class="site-experience-settings">
+                    <legend><?= e($translator->get('admin.appearance.experience')) ?></legend>
+                    <label><?= e($translator->get('admin.appearance.display_mode')) ?>
+                        <select name="display_mode" data-display-mode>
+                            <?php foreach (LiveCamForge\Core\AppearanceSettings::displayModes() as $displayMode): ?>
+                                <option value="<?= e($displayMode) ?>" <?= $siteAppearance['display_mode'] === $displayMode ? 'selected' : '' ?>><?= e($translator->get('admin.appearance.display_mode.' . $displayMode)) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <small><?= e($translator->get('admin.appearance.display_mode_hint')) ?></small>
+                    </label>
+                    <div data-random-settings <?= $siteAppearance['display_mode'] === 'catalog' ? 'hidden' : '' ?>>
+                        <h3><?= e($translator->get('admin.appearance.random')) ?></h3>
+                        <div class="field-grid">
+                            <label><?= e($translator->get('admin.appearance.random_navigation_label')) ?><input name="random_navigation_label" value="<?= e($siteAppearance['random_navigation_label']) ?>" maxlength="60" required></label>
+                            <label><?= e($translator->get('admin.appearance.random_slug')) ?><input name="random_slug" value="<?= e($siteAppearance['random_slug']) ?>" maxlength="61" pattern="[a-z0-9][a-z0-9-]{0,60}" required></label>
+                            <label><?= e($translator->get('admin.appearance.random_page_title')) ?><input name="random_page_title" value="<?= e($siteAppearance['random_page_title']) ?>" maxlength="120" required></label>
+                            <label><?= e($translator->get('admin.appearance.random_page_subtitle')) ?><input name="random_page_subtitle" value="<?= e($siteAppearance['random_page_subtitle']) ?>" maxlength="220"></label>
+                            <label><?= e($translator->get('admin.appearance.random_next_label')) ?><input name="random_next_label" value="<?= e($siteAppearance['random_next_label']) ?>" maxlength="60" required></label>
+                            <label><?= e($translator->get('admin.appearance.random_join_label')) ?><input name="random_join_label" value="<?= e($siteAppearance['random_join_label']) ?>" maxlength="60" required></label>
+                        </div>
+                        <div class="field-grid">
+                            <?php foreach ([
+                                'random_show_name' => 'admin.appearance.random_show_name',
+                                'random_show_age' => 'admin.appearance.random_show_age',
+                                'random_show_country' => 'admin.appearance.random_show_country',
+                                'random_show_tags' => 'admin.appearance.random_show_tags',
+                                'random_show_provider' => 'admin.appearance.random_show_provider',
+                                'random_mobile_swipe' => 'admin.appearance.random_mobile_swipe',
+                                'random_show_issue' => 'admin.appearance.random_show_issue',
+                            ] as $randomField => $randomLabel): ?>
+                                <label class="checkbox-field"><input type="checkbox" name="<?= e($randomField) ?>" value="1" <?= $siteAppearance[$randomField] ? 'checked' : '' ?>> <span><?= e($translator->get($randomLabel)) ?></span></label>
+                            <?php endforeach; ?>
+                        </div>
+                        <h4><?= e($translator->get('admin.appearance.random_popular_boost')) ?></h4>
+                        <div class="field-grid">
+                            <label><?= e($translator->get('admin.appearance.random_popular_boost_interval')) ?><input type="number" name="random_popular_boost_interval" value="<?= e((string) $siteAppearance['random_popular_boost_interval']) ?>" min="0" max="100" step="1" required><small><?= e($translator->get('admin.appearance.random_popular_boost_interval_hint')) ?></small></label>
+                            <label><?= e($translator->get('admin.appearance.random_popular_pool_size')) ?><input type="number" name="random_popular_pool_size" value="<?= e((string) $siteAppearance['random_popular_pool_size']) ?>" min="1" max="500" step="1" required><small><?= e($translator->get('admin.appearance.random_popular_pool_size_hint')) ?></small></label>
+                        </div>
+                        <div data-random-hybrid-settings <?= $siteAppearance['display_mode'] !== 'catalog_random' ? 'hidden' : '' ?>>
+                            <label class="checkbox-field"><input type="checkbox" name="random_show_catalog_cta" value="1" <?= $siteAppearance['random_show_catalog_cta'] ? 'checked' : '' ?>> <span><?= e($translator->get('admin.appearance.random_show_catalog_cta')) ?></span></label>
+                            <label><?= e($translator->get('admin.appearance.random_catalog_cta_button')) ?><input name="random_catalog_cta_button" value="<?= e($siteAppearance['random_catalog_cta_button']) ?>" maxlength="60" required></label>
+                            <label class="checkbox-field"><input type="checkbox" name="random_show_browse_catalog" value="1" <?= $siteAppearance['random_show_browse_catalog'] ? 'checked' : '' ?>> <span><?= e($translator->get('admin.appearance.random_show_browse_catalog')) ?></span></label>
+                        </div>
+                    </div>
+                </fieldset>
+
+                <fieldset>
+                    <legend><?= e($translator->get('experience.providers')) ?></legend>
+                    <p><?= e($translator->get('experience.providers_hint')) ?></p>
+                    <input type="hidden" name="experience_providers_present" value="1">
+                    <div class="field-grid">
+                    <?php foreach (['catalog', 'random'] as $experience): ?>
+                        <div><h3><?= e($translator->get('experience.' . $experience)) ?></h3>
+                        <?php foreach ($providerNames as $experienceProvider): $unsupported = $experience === 'random' && $experienceProvider === 'livejasmin'; ?>
+                            <label class="checkbox-field"><input type="checkbox" name="experience_<?= e($experience) ?>_providers[]" value="<?= e($experienceProvider) ?>" <?= in_array($experienceProvider, $experienceProviders[$experience], true) ? 'checked' : '' ?> <?= $unsupported ? 'disabled' : '' ?>>
+                            <span><?= e(LiveCamForge\Providers\ProviderFactory::publicDisplayName($experienceProvider, $config, $root)) ?><?= $unsupported ? ' (' . e($translator->get('experience.unsupported')) . ')' : '' ?></span></label>
+                        <?php endforeach; ?></div>
+                    <?php endforeach; ?>
+                    </div>
+                </fieldset>
+
+                <fieldset>
+                    <legend><?= e($translator->get('admin.appearance.adblock.title')) ?></legend>
+                    <p><?= e($translator->get('admin.appearance.adblock.hint')) ?></p>
+                    <label class="checkbox-field"><input type="checkbox" name="adblock_warning_enabled" value="1" <?= $siteAppearance['adblock_warning_enabled'] ? 'checked' : '' ?>> <span><?= e($translator->get('admin.appearance.adblock.enabled')) ?></span></label>
+                    <div class="field-grid">
+                        <label><?= e($translator->get('admin.appearance.adblock.mode')) ?>
+                            <select name="adblock_warning_mode">
+                                <?php foreach (['detected', 'playback_error'] as $adblockMode): ?>
+                                    <option value="<?= e($adblockMode) ?>" <?= $siteAppearance['adblock_warning_mode'] === $adblockMode ? 'selected' : '' ?>><?= e($translator->get('admin.appearance.adblock.mode.' . $adblockMode)) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <label><?= e($translator->get('admin.appearance.adblock.message')) ?>
+                            <textarea name="adblock_warning_message" maxlength="400" rows="3" placeholder="<?= e($translator->get('adblock.warning.body')) ?>"><?= e($siteAppearance['adblock_warning_message']) ?></textarea>
+                            <small><?= e($translator->get('admin.appearance.adblock.message_hint')) ?></small>
+                        </label>
+                    </div>
+                </fieldset>
 
                 <fieldset>
                     <legend><?= e($translator->get('admin.appearance.branding')) ?></legend>

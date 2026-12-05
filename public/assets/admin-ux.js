@@ -172,3 +172,17 @@
     });
   });
 })();
+
+
+document.querySelectorAll('[data-display-mode]').forEach((select) => {
+    const form = select.closest('form');
+    const randomSettings = form?.querySelector('[data-random-settings]');
+    const hybridSettings = form?.querySelector('[data-random-hybrid-settings]');
+    const update = () => {
+        const mode = select.value;
+        if (randomSettings) randomSettings.hidden = mode === 'catalog';
+        if (hybridSettings) hybridSettings.hidden = mode !== 'catalog_random';
+    };
+    select.addEventListener('change', update);
+    update();
+});

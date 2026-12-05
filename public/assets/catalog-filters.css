@@ -131,3 +131,51 @@
         justify-content: space-between;
     }
 }
+
+
+/* Mobile filter disclosure: progressive enhancement keeps filters visible without JS. */
+.filters-mobile-toggle {
+    display: none;
+}
+
+@media (max-width: 700px) {
+    .filters.filters-mobile-ready {
+        padding: 10px;
+    }
+
+    .filters-mobile-ready .filters-mobile-toggle {
+        width: 100%;
+        min-height: 42px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 9px 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel2);
+        color: var(--text);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 800;
+        cursor: pointer;
+    }
+
+    .filters-mobile-ready .filters-mobile-toggle:hover {
+        border-color: color-mix(in srgb,var(--purple) 45%,var(--border));
+    }
+
+    .filters-mobile-toggle-icon {
+        font-size: 18px;
+        line-height: 1;
+    }
+
+    .filters-mobile-ready .filters-collapsible {
+        display: none;
+        padding: 14px 2px 2px;
+    }
+
+    .filters-mobile-ready.filters-mobile-open .filters-collapsible {
+        display: block;
+    }
+}

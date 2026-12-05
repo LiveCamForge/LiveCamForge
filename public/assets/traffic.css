@@ -1,7 +1,9 @@
 .traffic-nav { border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--panel) 82%,transparent); }
-.traffic-nav>div { width:min(1200px,calc(100% - 32px));margin:auto;display:flex;flex-wrap:wrap;gap:6px 8px;padding:10px 0; }
+.traffic-nav-inner { width:min(1200px,calc(100% - 32px));margin:auto;padding:10px 0; }
+.traffic-nav-links { display:flex;flex-wrap:wrap;gap:6px 8px; }
 .traffic-nav a { flex:0 1 auto;text-decoration:none;color:var(--muted);font-size:12px;font-weight:750;padding:7px 10px;border-radius:8px;white-space:normal;line-height:1.25; }
 .traffic-nav a:hover,.traffic-nav a.active { color:var(--text);background:var(--panel2); }
+.traffic-nav-toggle { display:none; }
 .traffic-special-nav { border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--panel2) 54%,transparent); }
 .traffic-special-nav>div { width:min(1200px,calc(100% - 32px));margin:auto;display:flex;align-items:center;justify-content:flex-end;gap:16px;padding:7px 0; }
 .traffic-special-label { color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.09em;text-transform:uppercase; }
@@ -9,7 +11,13 @@
 .traffic-special-links a { text-decoration:none;color:var(--text);font-size:12px;font-weight:800;padding:6px 10px;border-radius:8px; }
 .traffic-special-links a:hover { background:var(--panel2);color:var(--pink); }
 @media(max-width:700px) {
-  .traffic-nav>div { width:min(100% - 20px,1200px);gap:4px;padding:8px 0; }
+  .traffic-nav-inner { width:min(100% - 20px,1200px);padding:8px 0; }
+  .traffic-nav-toggle { width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:var(--text);font:inherit;font-size:12px;font-weight:800;cursor:pointer;text-align:left; }
+  .traffic-nav-toggle:hover { background:var(--panel2); }
+  .traffic-nav-toggle-icon { font-size:18px;line-height:1;transition:transform .16s ease; }
+  .traffic-nav-toggle[aria-expanded="true"] .traffic-nav-toggle-icon { transform:rotate(90deg); }
+  .traffic-nav-links { display:none;padding-top:6px;gap:4px; }
+  .traffic-nav.is-open .traffic-nav-links { display:flex; }
   .traffic-nav a { flex:1 1 calc(50% - 4px);font-size:11px;padding:7px 8px; }
   .traffic-special-nav>div { width:min(100% - 20px,1200px);align-items:flex-start;justify-content:flex-start;gap:8px;padding:8px 0;flex-direction:column; }
   .traffic-special-links { width:100%;justify-content:flex-start;gap:6px; }

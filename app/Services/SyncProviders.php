@@ -10,6 +10,7 @@ use LiveCamForge\Core\PerformerTypes;
 use LiveCamForge\Core\SyncPerformanceProfiler;
 use LiveCamForge\Providers\ProviderFactory;
 use LiveCamForge\Repositories\PerformerRepository;
+use LiveCamForge\Repositories\NicheRepository;
 use LiveCamForge\Repositories\SyncRunRepository;
 use PDO;
 
@@ -38,6 +39,7 @@ final class SyncProviders
 
             try {
                 $provider = ProviderFactory::make($providerName, $this->config, $this->root);
+                $nicheRepository = new NicheRepository($this->pdo, $this->config, ['en']);
                 $count = (new SyncPerformers(
                     $provider,
                     $this->performers,
@@ -48,7 +50,8 @@ final class SyncProviders
                     ProviderPolicy::for($this->config, $providerName),
                     $this->root . '/storage/cache/media',
                     PerformerTypes::fromConfig($this->config),
-                    $dbBatchSize
+                    $dbBatchSize,
+                    new NicheMembershipService($this->pdo, $nicheRepository)
                 ))->run($trigger);
                 SyncPerformanceProfiler::start('cache.invalidate');
                 CatalogCountCache::invalidate($this->root);

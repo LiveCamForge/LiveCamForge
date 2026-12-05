@@ -30,53 +30,63 @@
     <link rel="stylesheet" href="<?= e($assetUrl('card-links.css')) ?>">
     <link rel="stylesheet" href="<?= e($assetUrl('room-status.css')) ?>">
     <link rel="stylesheet" href="<?= e($assetUrl('traffic.css')) ?>?v=<?= e(rawurlencode((string) $config->get('version'))) ?>">
+    <?php if ($siteAppearance['display_mode'] === 'catalog_random'): ?><link rel="stylesheet" href="<?= e($assetUrl('random-cam.css')) ?>?v=<?= e(rawurlencode((string) $config->get('version'))) ?>"><?php endif; ?>
     <?php require $root . '/templates/partials/theme.php'; ?>
+<?php require $root . '/templates/partials/adblock-assets.php'; ?>
     <script src="<?= e($assetUrl('media-fallback.js')) ?>" defer></script>
+    <script src="<?= e($assetUrl('traffic-nav.js')) ?>?v=<?= e(rawurlencode((string) $config->get('version'))) ?>" defer></script>
+    <script src="<?= e($assetUrl('catalog-filters.js')) ?>?v=<?= e(rawurlencode((string) $config->get('version'))) ?>" defer></script>
 </head>
 <body>
-<header class="topbar">
-    <a class="brand" href="<?= e($siteUrl->path()) ?>"><?php require $root . '/templates/partials/brand.php'; ?></a>
-    <?php if ((bool) $config->get('admin.enabled', true)): ?>
-        <div class="topbar-actions"><a class="admin-link" href="<?= e($siteUrl->path('admin/')) ?>"><?= e($translator->get('common.admin')) ?></a></div>
-    <?php endif; ?>
-</header>
+<?php $headerSection = $activeNiche !== null ? 'niches' : 'catalog'; require $root . '/templates/partials/public-header.php'; ?>
 <?php if ($navigationLandings !== []): ?>
 <nav class="traffic-nav traffic-nav-discovery" aria-label="<?= e($translator->get('traffic.navigation')) ?>">
-    <div>
-        <?php foreach ($navigationLandings as $landingNav): ?><a href="<?= e($siteUrl->landing($landingNav['slug'])) ?>" class="<?= $activeLanding && $activeLanding['slug'] === $landingNav['slug'] ? 'active' : '' ?>"><?= e($landingNav['title']) ?></a><?php endforeach; ?>
-    </div>
-</nav>
-<?php endif; ?>
-<?php if ($recruitmentEnabled || $webmasterRecruitmentEnabled): ?>
-<nav class="traffic-special-nav" aria-label="<?= e($translator->get('traffic.opportunities_navigation')) ?>">
-    <div>
-        <span class="traffic-special-label"><?= e($translator->get('traffic.opportunities')) ?></span>
-        <div class="traffic-special-links">
-            <?php if ($recruitmentEnabled): ?><a href="<?= e($siteUrl->path('become-a-model/')) ?>"><?= e($translator->get('recruitment.nav')) ?></a><?php endif; ?>
-            <?php if ($webmasterRecruitmentEnabled): ?><a href="<?= e($siteUrl->path('for-webmasters/')) ?>"><?= e($translator->get('webmaster_recruitment.nav')) ?></a><?php endif; ?>
+    <div class="traffic-nav-inner">
+        <button class="traffic-nav-toggle" type="button" aria-expanded="false" aria-controls="traffic-nav-links">
+            <span><?= e($translator->get('traffic.menu')) ?></span>
+            <span class="traffic-nav-toggle-icon" aria-hidden="true">☰</span>
+        </button>
+        <div class="traffic-nav-links" id="traffic-nav-links">
+            <?php foreach ($navigationLandings as $landingNav): ?><a href="<?= e($siteUrl->landing($landingNav['slug'])) ?>" class="<?= $activeLanding && $activeLanding['slug'] === $landingNav['slug'] ? 'active' : '' ?>"><?= e($landingNav['title']) ?></a><?php endforeach; ?>
         </div>
     </div>
 </nav>
 <?php endif; ?>
+<?php require $root . '/templates/partials/opportunities-nav.php'; ?>
 <main class="container<?= $siteAppearance['show_hero'] ? '' : ' hero-hidden' ?>">
-    <?php if ($activeLanding !== null): ?><section class="hero landing-hero">
+    <?php if ($activeLanding !== null): ?><section class="hero landing-hero<?= $activeNiche !== null && $randomEnabled ? ' random-hybrid-hero' : '' ?>">
         <div>
             <p class="eyebrow"><?= e($activeLanding['eyebrow']) ?></p>
             <h1><?= e($activeLanding['heading']) ?></h1>
             <p class="intro"><?= e($landingIntro) ?></p>
         </div>
+        <?php if ($activeNiche !== null && $randomEnabled): ?>
+        <a class="button random-hero-cta" href="<?= e($randomNicheUrl($activeNiche['slug'])) ?>">🎲 <?= e($translator->get('random.try_niche')) ?></a>
+        <?php endif; ?>
     </section>
-    <?php elseif ($siteAppearance['show_hero']): ?><section class="hero">
+    <?php elseif ($siteAppearance['show_hero']): ?><section class="hero<?= $siteAppearance['display_mode'] === 'catalog_random' && $siteAppearance['random_show_catalog_cta'] ? ' random-hybrid-hero' : '' ?>">
         <div>
             <p class="eyebrow"><?= e($siteAppearance['hero_eyebrow']) ?></p>
             <h1><?= e($siteAppearance['hero_title']) ?></h1>
             <p class="intro"><?= e($siteAppearance['hero_intro']) ?></p>
         </div>
+        <?php if ($siteAppearance['display_mode'] === 'catalog_random' && $siteAppearance['random_show_catalog_cta']): ?>
+        <a class="button random-hero-cta" href="<?= e($siteUrl->path($siteAppearance['random_slug'] . '/')) ?>">🎲 <?= e($siteAppearance['random_catalog_cta_button']) ?></a>
+        <?php endif; ?>
     </section><?php endif; ?>
 
     <?php if ($notice): ?><div class="alert success"><?= e($notice) ?></div><?php endif; ?>
 
+    <?php if ($siteAppearance['display_mode'] === 'catalog_random' && $siteAppearance['random_show_catalog_cta'] && $activeLanding === null && !$siteAppearance['show_hero']): ?>
+    <div class="random-inline-cta"><a class="button" href="<?= e($siteUrl->path($siteAppearance['random_slug'] . '/')) ?>">🎲 <?= e($siteAppearance['random_catalog_cta_button']) ?></a></div>
+    <?php endif; ?>
+
     <form method="get" class="filters panel<?= $showProviderFilter ? ' has-provider-filter' : '' ?>">
+        <button class="filters-mobile-toggle" type="button" aria-expanded="false" aria-controls="catalog-filter-content">
+            <span><?= e($translator->get('filters.mobile_toggle')) ?></span>
+            <span class="filters-mobile-toggle-icon" aria-hidden="true">☰</span>
+        </button>
+        <div class="filters-collapsible" id="catalog-filter-content">
         <div class="filter-fields">
             <label class="filter-search"><?= e($translator->get('filters.search')) ?>
                 <input type="search" name="q" value="<?= e($filters['q']) ?>" placeholder="<?= e($translator->get('filters.search_placeholder')) ?>">
@@ -142,9 +152,10 @@
         <div class="filter-actions">
             <label class="new-filter"><input type="checkbox" name="new" value="1" <?= $filters['new_only'] ? 'checked' : '' ?>> <span><?= e($translator->get('filters.new_only', ['days' => $filters['new_days']])) ?></span></label>
             <div class="filter-buttons">
-                <?php if ($hasActiveFilters): ?><a class="reset-link" href="<?= e($activeLanding ? $siteUrl->landing($activeLanding['slug']) : $siteUrl->path()) ?>"><?= e($translator->get('filters.reset')) ?></a><?php endif; ?>
+                <?php if ($hasActiveFilters): ?><a class="reset-link" href="<?= e($activeLanding ? (($activeLanding['route_type'] ?? '') === 'niche' ? $siteUrl->niche($activeLanding['slug']) : $siteUrl->landing($activeLanding['slug'])) : $siteUrl->path()) ?>"><?= e($translator->get('filters.reset')) ?></a><?php endif; ?>
                 <button class="button secondary" type="submit"><?= e($translator->get('filters.submit')) ?></button>
             </div>
+        </div>
         </div>
     </form>
 
@@ -218,5 +229,6 @@
     <?php endif; ?>
 </main>
 <footer><?= $siteAppearance['footer_text'] !== '' ? e($siteAppearance['footer_text']) : e($siteAppearance['site_name']) ?></footer>
+<?php require $root . '/templates/partials/adblock-warning.php'; ?>
 </body>
 </html>

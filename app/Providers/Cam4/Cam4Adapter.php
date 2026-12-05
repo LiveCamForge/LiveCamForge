@@ -226,7 +226,15 @@ final class Cam4Adapter implements ProviderInterface, AffiliateTrackingProviderI
         $streamUrl = $this->isStreamUrlAllowed($streamUrl) ? $streamUrl : null;
         $tags = is_array($row['show_tags'] ?? null) ? $row['show_tags'] : [];
         $tags = array_values(array_unique(array_filter(array_map(
-            static fn (mixed $tag): string => strtolower(trim((string) $tag)),
+            static function (mixed $tag): string {
+                $tag = trim((string) $tag);
+                $separator = strpos($tag, '|');
+                if ($separator !== false) {
+                    $tag = substr($tag, 0, $separator);
+                }
+
+                return strtolower(trim($tag));
+            },
             $tags
         ), static fn (string $tag): bool => $tag !== '' && strlen($tag) <= 80)));
 

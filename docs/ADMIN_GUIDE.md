@@ -95,3 +95,11 @@ Public/catalog configuration uses user-oriented readiness states such as **Ready
 - [Cron and Synchronization](CRON_AND_SYNC.md)
 - [Conversion Tracking](CONVERSION_TRACKING.md)
 - [Troubleshooting](TROUBLESHOOTING.md)
+
+## Niches
+
+The **Niches** tab creates curated discovery categories that can match tags across multiple providers. Each niche has a stable slug, publishing/indexing controls, a minimum-live-results threshold, localized SEO content and tag mappings.
+
+Use **Generic tags** for aliases shared by every provider and provider-specific fields for aliases that apply only to one source. Matching is normalized and exact. Saving a niche rebuilds the precomputed online memberships; normal provider synchronization refreshes memberships automatically.
+
+Niche pages are available at `/niches/{slug}/`. The directory is `/niches/`. Filtered and paginated variants are noindex; an indexable niche is eligible for the sitemap only while it meets its configured minimum live-result threshold. Starter presets are disabled by default so a webmaster can review mappings and SEO copy before publication.

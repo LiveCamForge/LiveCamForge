@@ -65,6 +65,7 @@ $assetVersion = rawurlencode((string) $config->get('version'));
     <link rel="stylesheet" href="<?= e($assetUrl('model-page.css')) ?>?v=<?= e($assetVersion) ?>">
     <link rel="stylesheet" href="<?= e($assetUrl('room-status.css')) ?>">
     <?php require $root . '/templates/partials/theme.php'; ?>
+<?php require $root . '/templates/partials/adblock-assets.php'; ?>
     <script src="<?= e($assetUrl('media-fallback.js')) ?>" defer></script>
     <?php if ($needsHls): ?><script src="<?= e($assetUrl('vendor/hls.min.js')) ?>?v=<?= e($assetVersion) ?>" defer></script><?php endif; ?>
     <?php if ($hasEmbed): ?><script src="<?= e($assetUrl('live-player.js')) ?>?v=<?= e($assetVersion) ?>" defer></script><?php endif; ?>
@@ -81,7 +82,7 @@ $assetVersion = rawurlencode((string) $config->get('version'));
     <section class="model-hero panel">
         <div class="model-preview<?= $hasEmbed ? ' live-player' : '' ?>"
              style="--player-aspect-ratio: <?= e($playerRatioWidth) ?> / <?= e($playerRatioHeight) ?>"
-             <?= $hasEmbed ? 'data-live-player data-timeout="' . e($playerTimeout) . '" data-fallback-timeout="' . e($playerFallbackTimeout) . '"' : '' ?>>
+             <?= $hasEmbed ? 'data-live-player data-timeout="' . e($playerTimeout) . '" data-fallback-timeout="' . e($playerFallbackTimeout) . '" data-frame-require-message="' . ($playerRequiresFrameMessage ? '1' : '0') . '"' : '' ?>>
             <img
                 class="player-preview"
                 src="<?= e(\LiveCamForge\Core\DemoMode::isDemoProvider((string) $performer['provider'])
@@ -181,5 +182,6 @@ $assetVersion = rawurlencode((string) $config->get('version'));
     <?php endif; ?>
 </main>
 <footer><?= $siteAppearance['footer_text'] !== '' ? e($siteAppearance['footer_text']) : e($siteAppearance['site_name']) ?></footer>
+<?php require $root . '/templates/partials/adblock-warning.php'; ?>
 </body>
 </html>

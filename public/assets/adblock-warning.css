@@ -1,0 +1,9 @@
+/* Independent of provider player markup and theme presets. */
+.lcf-adblock-warning[hidden] { display: none !important; }
+.lcf-adblock-warning { position: fixed; z-index: 10000; right: 16px; bottom: 16px; width: min(390px, calc(100vw - 32px)); display: flex; gap: 14px; align-items: start; box-sizing: border-box; padding: 16px; border: 1px solid var(--border, #454557); border-radius: 12px; background: var(--panel, #151520); color: var(--text, #f5f5fa); box-shadow: 0 12px 35px rgba(0,0,0,.32); font: 14px/1.45 system-ui, sans-serif; }
+.lcf-adblock-warning-content { flex: 1; min-width: 0; }
+.lcf-adblock-warning strong { display: block; font-size: 15px; }
+.lcf-adblock-warning p { margin: 6px 0 0; color: inherit; opacity: .86; }
+.lcf-adblock-warning button { background: transparent; border: 0; color: inherit; opacity: .8; cursor: pointer; font-size: 25px; line-height: 1; padding: 0 2px; }
+.lcf-adblock-warning button:hover, .lcf-adblock-warning button:focus-visible { opacity: 1; }
+@media (max-width: 600px) { .lcf-adblock-warning { right: 12px; bottom: 12px; width: calc(100vw - 24px); padding: 12px; } }

@@ -18,11 +18,14 @@ use LiveCamForge\Providers\ProviderPlayer;
 use LiveCamForge\Repositories\ClickRepository;
 use LiveCamForge\Providers\AffiliateTrackingProviderInterface;
 use LiveCamForge\Repositories\PerformerRepository;
+use LiveCamForge\Repositories\RandomCamEventRepository;
 use LiveCamForge\Repositories\SettingsRepository;
 use LiveCamForge\Repositories\TrafficLandingRepository;
+use LiveCamForge\Repositories\NicheRepository;
 use LiveCamForge\Services\BrandAssetStorage;
 use LiveCamForge\Services\MediaProxy;
 use LiveCamForge\Services\CatalogCountCache;
+use LiveCamForge\Services\NicheMembershipService;
 use LiveCamForge\Core\ProviderPolicy;
 use LiveCamForge\Core\PerformerTypes;
 use LiveCamForge\Core\PerformerCountry;
@@ -73,7 +76,10 @@ $translator = new Translator(
 $performerTypes = PerformerTypes::fromConfig($config);
 $repository = new PerformerRepository($pdo, $performerTypes);
 $landingRepository = new TrafficLandingRepository($pdo, $config, array_keys($translator->available()));
+$nicheRepository = new NicheRepository($pdo, $config, array_keys($translator->available()));
+$nicheMemberships = new NicheMembershipService($pdo, $nicheRepository);
 $clickRepository = new ClickRepository($pdo);
+$randomEventRepository = new RandomCamEventRepository($pdo);
 $appearanceSettings = new AppearanceSettings($settingsRepository, $config, $translator);
 $siteAppearance = $appearanceSettings->values();
 $siteUrl = new SiteUrl($config, $_SERVER);
@@ -90,12 +96,38 @@ foreach ($enabledProviders as $enabledProvider) {
 }
 $catalogSettings = new CatalogSettings($settingsRepository, $config, $enabledProviders);
 $catalog = $catalogSettings->values();
+$allEnabledProviders = $enabledProviders;
+$experienceProviders = (new LiveCamForge\Core\ExperienceProviders($settingsRepository, $allEnabledProviders))->values($catalog);
+$randomProviders = $experienceProviders['random'];
+$enabledProviders = $experienceProviders['catalog'];
+// An explicit visibility selection supersedes the legacy single/combined scope.
+$catalog['mode'] = count($enabledProviders) === 1 ? 'single' : 'combined';
+$catalog['primary_provider'] = in_array($catalog['primary_provider'], $enabledProviders, true)
+    ? $catalog['primary_provider'] : ($enabledProviders[0] ?? '__none__');
+// Empty selections must never turn into an unrestricted repository query.
+if ($enabledProviders === []) $enabledProviders = ['__none__'];
 $primaryProvider = $catalog['primary_provider'];
 $showProviderBadges = $catalog['mode'] === 'combined' && $catalog['show_provider_badges'];
+$displayMode = $siteAppearance['display_mode'];
+$randomEnabled = in_array($displayMode, ['catalog_random', 'random_only'], true);
+$randomSlug = $siteAppearance['random_slug'];
+$experienceSlug = strtolower(trim((string) ($_GET['slug'] ?? '')));
+if (($_GET['route'] ?? '') === 'experience') {
+    if (!$randomEnabled || $experienceSlug !== $randomSlug) {
+        http_response_code(404);
+        require $root . '/templates/model-not-found.php';
+        exit;
+    }
+    $_GET['route'] = 'random';
+}
+if ($displayMode === 'random_only'
+    && array_intersect(['route', 'model', 'go', 'media', 'widget', 'landing', 'niche', 'branding', 'random_go'], array_keys($_GET)) === []) {
+    $_GET['route'] = 'random';
+}
 $requestedRouteProvider = strtolower(trim((string) ($_GET['provider'] ?? '')));
 $routeProvider = $requestedRouteProvider === ''
-    ? $primaryProvider
-    : (in_array($requestedRouteProvider, $enabledProviders, true) ? $requestedRouteProvider : null);
+    ? ($primaryProvider === '__none__' ? null : $primaryProvider)
+    : (in_array($requestedRouteProvider, $allEnabledProviders, true) ? $requestedRouteProvider : null);
 $blockNonPublicRooms = (bool) $config->get('rooms.block_non_public', true);
 $visitorGeo = VisitorGeo::detect($config, $_SERVER);
 $visitorGeoCodes = $visitorGeo->complete() ? $visitorGeo->restrictionCodes() : [];
@@ -120,6 +152,12 @@ $navigationLandings = array_filter(
     $landings,
     static fn (array $landing): bool => (bool) ($landing['show_in_navigation'] ?? true)
 );
+$niches = $nicheRepository->enabled($translator);
+$navigationNiches = array_filter(
+    $niches,
+    static fn (array $niche): bool => (bool) ($niche['show_in_navigation'] ?? true)
+);
+$nicheNavigationEnabled = $navigationNiches !== [];
 $recruitmentConfig = $config->get('recruitment.models', []);
 $recruitmentEnabled = false;
 if (is_array($recruitmentConfig) && ($recruitmentConfig['enabled'] ?? false)) {
@@ -136,19 +174,34 @@ $webmasterRecruitmentConfig = $config->get('recruitment.webmasters', []);
 $webmasterRecruitmentEnabled = is_array($webmasterRecruitmentConfig)
     && (bool) ($webmasterRecruitmentConfig['enabled'] ?? false);
 $landingSlug = strtolower(trim((string) ($_GET['landing'] ?? '')));
+$nicheSlug = strtolower(trim((string) ($_GET['niche'] ?? '')));
 $activeLanding = $landingSlug !== '' ? ($landings[$landingSlug] ?? null) : null;
-if ($landingSlug !== '' && $activeLanding === null) {
+$activeNiche = $nicheSlug !== '' ? ($niches[$nicheSlug] ?? null) : null;
+if (($landingSlug !== '' && $activeLanding === null) || ($nicheSlug !== '' && $activeNiche === null) || ($landingSlug !== '' && $nicheSlug !== '')) {
     http_response_code(404);
     $catalogBackUrl = $siteUrl->path();
     require $root . '/templates/model-not-found.php';
     exit;
 }
-$sourcePage = $activeLanding['slug']
-    ?? (substr(preg_replace('/[^a-z0-9_.-]/i', '', (string) ($_GET['source'] ?? 'catalog')) ?: 'catalog', 0, 80));
+if ($activeNiche !== null) {
+    $activeLanding = $activeNiche;
+    if ($displayMode === 'random_only' && !isset($_GET['route'])) $_GET['route'] = 'random';
+}
+$randomBaseUrl = $displayMode === 'random_only' ? $siteUrl->absolute() : $siteUrl->absolute($randomSlug . '/');
+$nicheDirectoryRandom = $randomEnabled && ($displayMode === 'random_only'
+    || (($_GET['route'] ?? '') === 'niches' && ($_GET['view'] ?? '') === 'random'));
+$nicheDirectoryGender = in_array($_GET['gender'] ?? '', $performerTypes, true) ? (string) $_GET['gender'] : '';
+$randomNicheUrl = static fn (string $slug = '', string $gender = ''): string => $randomBaseUrl
+    . (($query = http_build_query(array_filter(['niche' => $slug, 'gender' => $gender], static fn ($v) => $v !== ''))) !== '' ? '?' . $query : '');
+$sourcePage = $activeNiche !== null
+    ? 'niche-' . $activeNiche['slug']
+    : ($activeLanding['slug'] ?? (substr(preg_replace('/[^a-z0-9_.-]/i', '', (string) ($_GET['source'] ?? 'catalog')) ?: 'catalog', 0, 80)));
 $catalogReturnQuery = CatalogReturn::query($_GET);
-$catalogBackBaseUrl = isset($landings[$sourcePage])
-    ? $siteUrl->landing($sourcePage)
-    : $siteUrl->path();
+if (str_starts_with($sourcePage, 'niche-') && isset($niches[substr($sourcePage, 6)])) {
+    $catalogBackBaseUrl = $siteUrl->niche(substr($sourcePage, 6));
+} else {
+    $catalogBackBaseUrl = isset($landings[$sourcePage]) ? $siteUrl->landing($sourcePage) : $siteUrl->path();
+}
 $catalogBackUrl = CatalogReturn::url($catalogBackBaseUrl, $catalogReturnQuery);
 $profileUrl = static function (string $provider, string $username) use ($catalogReturnQuery, $sourcePage, $siteUrl): string {
     $query = array_filter(['return' => $catalogReturnQuery, 'source' => $sourcePage !== 'catalog' ? $sourcePage : '']);
@@ -172,11 +225,250 @@ $tagUrl = static function (string $tag) use ($activeLanding, $siteUrl): string {
     unset($query['page'], $query['tag_cursor'], $query['tag_dir']);
     $query['tag'] = $safeTag;
     $baseUrl = $activeLanding !== null
-        ? $siteUrl->landing((string) $activeLanding['slug'])
+        ? (($activeLanding['route_type'] ?? '') === 'niche' ? $siteUrl->niche((string) $activeLanding['slug']) : $siteUrl->landing((string) $activeLanding['slug']))
         : $siteUrl->path();
 
     return $baseUrl . '?' . http_build_query($query);
 };
+
+// Random Cam outbound CTA uses the internal performer id directly. This avoids
+// username/provider lookup ambiguity and does not depend on rewrite rules.
+if (isset($_GET['random_go'])) {
+    if (!$randomEnabled) {
+        http_response_code(404);
+        exit;
+    }
+    $randomPerformerId = max(0, (int) $_GET['random_go']);
+    $performer = $repository->findById($randomPerformerId, $visitorGeoCodes, $hideRestrictedWhenGeoUnknown);
+    $providerName = is_array($performer) ? (string) ($performer['provider'] ?? '') : '';
+    $provider = $performer && in_array($providerName, $randomProviders, true)
+        ? ProviderFactory::make($providerName, $config, $root)
+        : null;
+    $roomUrl = is_array($performer) ? trim((string) ($performer['room_url'] ?? '')) : '';
+
+    if ($performer && $provider && $provider->isRoomUrlAllowed($roomUrl)) {
+        $track = (string) $config->get($providerName . '.postback.track', 'livecamforge');
+        $click = $clickRepository->record($performer, $track, 'click', 'random');
+        if ($provider instanceof AffiliateTrackingProviderInterface) {
+            $trackedRoomUrl = $provider->trackedRoomUrl($roomUrl, $click['sid'], $click['track']);
+            if ($provider->isRoomUrlAllowed($trackedRoomUrl)) {
+                $roomUrl = $trackedRoomUrl;
+            }
+        }
+        header('Location: ' . $roomUrl, true, 302);
+        exit;
+    }
+
+    header('Location: ' . ($displayMode === 'random_only' ? $siteUrl->path() : $siteUrl->path($randomSlug . '/')), true, 302);
+    exit;
+}
+
+$randomRoute = (string) ($_GET['route'] ?? '');
+if ($randomRoute === 'random-go') {
+    if (!$randomEnabled) {
+        http_response_code(404);
+        exit;
+    }
+    $randomPerformerId = max(0, (int) ($_GET['id'] ?? 0));
+    $performer = $repository->findById($randomPerformerId, $visitorGeoCodes, $hideRestrictedWhenGeoUnknown);
+    $providerName = is_array($performer) ? (string) ($performer['provider'] ?? '') : '';
+    $provider = $performer && in_array($providerName, $randomProviders, true)
+        ? ProviderFactory::make($providerName, $config, $root)
+        : null;
+    $roomUrl = is_array($performer) ? (string) ($performer['room_url'] ?? '') : '';
+    if ($performer && $provider && $provider->isRoomUrlAllowed($roomUrl)) {
+        $track = (string) $config->get($providerName . '.postback.track', 'livecamforge');
+        $click = $clickRepository->record($performer, $track, 'click', 'random');
+        if ($provider instanceof AffiliateTrackingProviderInterface) {
+            $trackedRoomUrl = $provider->trackedRoomUrl($roomUrl, $click['sid'], $click['track']);
+            if ($provider->isRoomUrlAllowed($trackedRoomUrl)) {
+                $roomUrl = $trackedRoomUrl;
+            }
+        }
+        header('Location: ' . $roomUrl, true, 302);
+        exit;
+    }
+    header('Location: ' . ($displayMode === 'random_only' ? $siteUrl->path() : $siteUrl->path($randomSlug . '/')), true, 302);
+    exit;
+}
+if (in_array($randomRoute, ['random', 'random-next'], true)) {
+    if (!$randomEnabled) {
+        http_response_code(404);
+        require $root . '/templates/model-not-found.php';
+        exit;
+    }
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        session_start(['cookie_httponly' => true, 'cookie_samesite' => 'Lax', 'use_strict_mode' => true]);
+    }
+    $randomHistory = is_array($_SESSION['random_cam_history'] ?? null) ? $_SESSION['random_cam_history'] : [];
+    $randomHistory = array_values(array_filter(array_map('intval', $randomHistory), static fn (int $id): bool => $id > 0));
+    if (!is_string($_SESSION['random_cam_session_key'] ?? null) || !preg_match('/^[a-f0-9]{32}$/', (string) $_SESSION['random_cam_session_key'])) {
+        $_SESSION['random_cam_session_key'] = bin2hex(random_bytes(16));
+    }
+    $randomSessionKey = (string) $_SESSION['random_cam_session_key'];
+    $randomTrackingGender = strtolower(trim((string) ($_GET['gender'] ?? '')));
+    if (!in_array($randomTrackingGender, $performerTypes, true)) {
+        $randomTrackingGender = '';
+    }
+    if ($randomRoute === 'random-next') {
+        $reason = strtolower(trim((string) ($_GET['reason'] ?? 'next')));
+        $elapsedMs = max(0, min(86400000, (int) ($_GET['elapsed_ms'] ?? 0)));
+        $currentId = max(0, (int) ($_GET['current_id'] ?? 0));
+        if ($currentId > 0 && in_array($currentId, $randomHistory, true)) {
+            $currentPerformer = $repository->findById($currentId, $visitorGeoCodes, $hideRestrictedWhenGeoUnknown);
+            if ($currentPerformer) {
+                try {
+                    if ($reason === 'stream_issue') {
+                        $randomEventRepository->record($randomSessionKey, 'stream_issue', $currentPerformer, 'manual', $randomTrackingGender, $elapsedMs);
+                    } else {
+                        $method = in_array($reason, ['button', 'swipe', 'gender_change'], true) ? $reason : 'button';
+                        $randomEventRepository->record($randomSessionKey, 'next', $currentPerformer, $method, $randomTrackingGender, $elapsedMs);
+                    }
+                } catch (Throwable $trackingError) {
+                    // Analytics must never block Random Cam navigation.
+                }
+            }
+        }
+    }
+    $providersWithoutRoomStatus = array_keys(array_filter($providerCapabilitiesByName, static fn ($capabilities): bool => !$capabilities->roomStatus));
+    $randomFilters = [
+        'providers' => $randomProviders ?: ['__none__'],
+        'niche' => $activeNiche['slug'] ?? '',
+        'room_status' => 'public',
+        'providers_without_room_status' => $providersWithoutRoomStatus,
+        'geo_codes' => $visitorGeoCodes,
+        'hide_restricted_when_geo_unknown' => $hideRestrictedWhenGeoUnknown,
+    ];
+    $requestedRandomGender = strtolower(trim((string) ($_GET['gender'] ?? '')));
+    if ($requestedRandomGender !== '' && in_array($requestedRandomGender, $performerTypes, true)) {
+        $randomFilters['gender'] = $requestedRandomGender;
+    }
+
+    $randomPopularBoostInterval = max(0, (int) ($siteAppearance['random_popular_boost_interval'] ?? 5));
+    $randomPopularPoolSize = max(1, (int) ($siteAppearance['random_popular_pool_size'] ?? 50));
+    $randomSelectionCount = max(0, (int) ($_SESSION['random_cam_selection_count'] ?? 0));
+    $usePopularBoost = $randomPopularBoostInterval > 0
+        && (($randomSelectionCount + 1) % $randomPopularBoostInterval === 0);
+
+    $resolveRandom = static function (array $filters, array $history, bool $popularBoost = false, int $popularPoolSize = 50) use ($repository, $config, $root, $catalog, $siteUrl, $providerLabels, $blockNonPublicRooms): ?array {
+        $excluded = $history;
+        for ($attempt = 0; $attempt < 40; $attempt++) {
+            $candidate = $popularBoost
+                ? $repository->randomPopularOnline($filters, $excluded, $popularPoolSize)
+                : $repository->randomOnline($filters, $excluded);
+            if (!$candidate) return null;
+            $excluded[] = (int) $candidate['id'];
+
+            // LiveJasmin Direct currently relies on a remote script widget that can
+            // navigate its wrapper document back to the embedding LCF page. That
+            // produces a nested LiveCamForge page inside Random Cam. Keep the
+            // provider fully available to the normal catalog/detail flow, but skip
+            // it in Random until a stable stream-only browser embed is available.
+            if ((string) ($candidate['provider'] ?? '') === 'livejasmin') {
+                continue;
+            }
+
+            $provider = ProviderFactory::make((string) $candidate['provider'], $config, $root);
+            $capabilities = $provider->capabilities();
+            if (!$capabilities->embed || !(bool) $config->get('player.enabled', true)) continue;
+            if ($capabilities->roomStatus && $blockNonPublicRooms && ($candidate['room_status'] ?? 'unknown') !== 'public') continue;
+            $player = $provider->player($candidate, ['offline_fallback' => $catalog['offline_fallbacks'][$candidate['provider']] ?? 'profile']);
+            if (!$player) continue;
+            $mode = $player->mode;
+            $url = '';
+            $requiresFrameMessage = false;
+            $sandboxSameOrigin = true;
+            if ($mode === ProviderPlayer::MODE_SCRIPT) {
+                if (!$provider->isEmbedUrlAllowed($player->url)) continue;
+
+                // Prefer a provider-resolved external iframe when one exists. In
+                // particular CrakRevenue/Stripchat can be rendered this way and
+                // must not execute their remote widget inside a same-origin LCF
+                // wrapper: some widgets navigate that wrapper back to LCF.
+                $resolved = $provider->resolvePlayer($player);
+                if ($resolved
+                    && $resolved->mode === ProviderPlayer::MODE_WRAPPED_IFRAME
+                    && $provider->isEmbedUrlAllowed($resolved->url)
+                ) {
+                    $url = $resolved->url;
+                    $mode = ProviderPlayer::MODE_IFRAME;
+                } else {
+                    // Providers whose integration genuinely requires script
+                    // execution (for example LiveJasmin) keep the isolated LCF
+                    // widget wrapper.
+                    $url = $siteUrl->path('public/?' . http_build_query([
+                        'widget' => '1',
+                        'provider' => $candidate['provider'],
+                        'model' => $candidate['username'],
+                        'source' => 'random',
+                    ]));
+                    $mode = ProviderPlayer::MODE_IFRAME;
+                    $requiresFrameMessage = true;
+                    $sandboxSameOrigin = false;
+                }
+            } elseif (in_array($mode, [ProviderPlayer::MODE_IFRAME, ProviderPlayer::MODE_WRAPPED_IFRAME, ProviderPlayer::MODE_HLS], true) && $provider->isEmbedUrlAllowed($player->url)) {
+                $url = $player->url;
+                // Wrapped iframe players are already browser-loadable URLs. Random Cam
+                // renders them directly rather than trying to infer playback readiness.
+                if ($mode === ProviderPlayer::MODE_WRAPPED_IFRAME) {
+                    $mode = ProviderPlayer::MODE_IFRAME;
+                }
+            } else continue;
+            $fallback = null;
+            if ($player->fallbackMode === ProviderPlayer::MODE_HLS && is_string($player->fallbackUrl) && $provider->isEmbedUrlAllowed($player->fallbackUrl)) $fallback = $player->fallbackUrl;
+            $roomUrl = (string) ($candidate['room_url'] ?? '');
+            if (!$provider->isRoomUrlAllowed($roomUrl)) continue;
+            return ['performer'=>$candidate,'provider'=>$provider,'provider_label'=>$providerLabels[(string)$candidate['provider']] ?? ucfirst((string)$candidate['provider']),'mode'=>$mode,'url'=>$url,'fallback'=>$fallback,'timeout'=>max(2000,min(30000,(int)($player->timeoutMs ?? $config->get('player.load_timeout_ms',8000)))),'fallback_timeout'=>max(2000,min(30000,(int)($player->fallbackTimeoutMs ?? $player->timeoutMs ?? $config->get('player.load_timeout_ms',8000)))),'sandbox'=>$player->sandboxWrapper,'sandbox_same_origin'=>$sandboxSameOrigin,'requires_frame_message'=>$requiresFrameMessage];
+        }
+        return null;
+    };
+    $resolvedRandom = $resolveRandom($randomFilters, $randomHistory, $usePopularBoost, $randomPopularPoolSize);
+    if (!$resolvedRandom && $randomHistory !== []) {
+        $randomHistory = [];
+        $resolvedRandom = $resolveRandom($randomFilters, [], $usePopularBoost, $randomPopularPoolSize);
+    }
+    if (!$resolvedRandom) {
+        if ($randomRoute === 'random-next') {
+            header('Content-Type: application/json; charset=UTF-8'); http_response_code(404); echo json_encode(['ok'=>false,'code'=>'NO_ELIGIBLE_PERFORMER']); exit;
+        }
+        http_response_code(200);
+        $randomPerformer = null;
+        $randomCanonical = $randomNicheUrl($nicheSlug);
+        $performerTypeTranslationKeys = ['f'=>'women','m'=>'men','t'=>'trans','c'=>'couples'];
+        require $root . '/templates/random-empty.php';
+        exit;
+    }
+    $randomPerformer = $resolvedRandom['performer'];
+    try {
+        $randomEventRepository->record($randomSessionKey, 'view', $randomPerformer, $randomRoute === 'random-next' ? 'ajax' : 'page', $randomTrackingGender, null);
+    } catch (Throwable $trackingError) {
+        // Analytics must never block Random Cam rendering.
+    }
+    $randomHistory[] = (int) $randomPerformer['id'];
+    $_SESSION['random_cam_history'] = array_slice(array_values(array_unique($randomHistory)), -50);
+    $_SESSION['random_cam_selection_count'] = $randomSelectionCount + 1;
+    $randomProviderLabel = $resolvedRandom['provider_label'];
+    $randomPlayerMode = $resolvedRandom['mode']; $randomPlayerUrl = $resolvedRandom['url']; $randomFallbackUrl = $resolvedRandom['fallback'];
+    $randomPlayerTimeout = $resolvedRandom['timeout']; $randomFallbackTimeout = $resolvedRandom['fallback_timeout']; $randomPlayerSandbox = $resolvedRandom['sandbox']; $randomPlayerSandboxSameOrigin = (bool)($resolvedRandom['sandbox_same_origin'] ?? true); $randomPlayerRequiresMessage = (bool)($resolvedRandom['requires_frame_message'] ?? false);
+    $randomPreviewUrl = DemoMode::isDemoProvider((string)$randomPerformer['provider'])
+        ? $siteUrl->path('public/?' . http_build_query(['provider'=>$randomPerformer['provider'],'media'=>'preview','model'=>$randomPerformer['username']]))
+        : (string) ($randomPerformer['preview_url'] ?: $randomPerformer['image_url']);
+    $randomJoinUrl = $siteUrl->path('public/?' . http_build_query([
+        'random_go' => (int) $randomPerformer['id'],
+        'source' => 'random',
+    ]));
+    $randomCountry = PerformerCountry::label((string)($randomPerformer['country_code'] ?? ''), $translator->locale());
+    $randomNeedsHls = $randomPlayerMode === ProviderPlayer::MODE_HLS || $randomFallbackUrl !== null;
+    if ($randomRoute === 'random-next') {
+        header('Content-Type: application/json; charset=UTF-8'); header('Cache-Control: no-store'); header('X-Robots-Tag: noindex, nofollow');
+        $tags = json_decode((string)($randomPerformer['tags_json'] ?? '[]'), true) ?: [];
+        echo json_encode(['ok'=>true,'performer'=>['id'=>(int)$randomPerformer['id'],'name'=>(string)$randomPerformer['display_name'],'gender'=>(string)($randomPerformer['gender'] ?? ''),'age'=>$randomPerformer['age'] ? (int)$randomPerformer['age'] : null,'country'=>PerformerCountry::label((string)($randomPerformer['country_code'] ?? ''), $translator->locale()),'tags'=>array_values(array_slice($tags,0,5)),'provider_label'=>$randomProviderLabel,'preview_url'=>$randomPreviewUrl,'join_url'=>$randomJoinUrl,'show_name'=>$siteAppearance['random_show_name'],'show_age'=>$siteAppearance['random_show_age'],'show_country'=>$siteAppearance['random_show_country'],'show_tags'=>$siteAppearance['random_show_tags'],'show_provider'=>$siteAppearance['random_show_provider'],'player'=>['mode'=>$randomPlayerMode,'url'=>$randomPlayerUrl,'fallback_url'=>$randomFallbackUrl,'timeout_ms'=>$randomPlayerTimeout,'fallback_timeout_ms'=>$randomFallbackTimeout,'sandbox'=>$randomPlayerSandbox,'sandbox_same_origin'=>$randomPlayerSandboxSameOrigin,'require_message'=>$randomPlayerRequiresMessage]]], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $performerTypeTranslationKeys = ['f'=>'women','m'=>'men','t'=>'trans','c'=>'couples'];
+    $randomCanonical = $randomNicheUrl($nicheSlug);
+    require $root . '/templates/random.php'; exit;
+}
 
 if (($_GET['route'] ?? '') === 'robots') {
     if ($demoMode) {
@@ -216,6 +508,21 @@ if (($_GET['route'] ?? '') === 'sitemap') {
             $sitemapLandings[] = $candidateLanding;
         }
     }
+    $sitemapNiches = [];
+    foreach ($niches as $candidateNiche) {
+        if (!$candidateNiche['index'] || $displayMode === 'random_only') {
+            continue;
+        }
+        $nicheFilters = [
+            'provider' => $catalog['mode'] === 'single' ? $primaryProvider : '',
+            'providers' => $catalog['mode'] === 'combined' ? $enabledProviders : [$primaryProvider],
+            'niche' => $candidateNiche['slug'],
+            'hide_restricted_when_geo_unknown' => true,
+        ];
+        if ($repository->countOnline($nicheFilters) >= $candidateNiche['minimum_results']) {
+            $sitemapNiches[] = $candidateNiche;
+        }
+    }
     $sitemapModelProviders = array_values(array_filter(
         $enabledProviders,
         static function (string $providerName) use ($config): bool {
@@ -228,6 +535,43 @@ if (($_GET['route'] ?? '') === 'sitemap') {
         (int) $config->get('seo.sitemap_max_models', 10000)
     );
     require $root . '/templates/sitemap.php';
+    exit;
+}
+
+if (($_GET['route'] ?? '') === 'niches') {
+    $visibleNiches = array_values($navigationNiches);
+    $nicheDirectoryFilters = [
+        'provider' => $catalog['mode'] === 'single' ? $primaryProvider : '',
+        'providers' => $catalog['mode'] === 'combined' ? $enabledProviders : [$primaryProvider],
+        'geo_codes' => $visitorGeoCodes,
+        'hide_restricted_when_geo_unknown' => $hideRestrictedWhenGeoUnknown,
+    ];
+    if ($nicheDirectoryRandom) {
+        $nicheDirectoryFilters['provider'] = '';
+        $nicheDirectoryFilters['gender'] = $nicheDirectoryGender;
+        $nicheDirectoryFilters['providers'] = $randomProviders ?: ['__none__'];
+        $nicheDirectoryFilters['room_status'] = 'public';
+        $nicheDirectoryFilters['providers_without_room_status'] = array_keys(array_filter(
+            $providerCapabilitiesByName, static fn ($capabilities): bool => !$capabilities->roomStatus
+        ));
+    }
+    $nicheCountContext = [
+        'slugs' => array_column($visibleNiches, 'slug'),
+        'filters' => $nicheDirectoryFilters,
+        'performer_types' => $performerTypes,
+    ];
+    $cachedNicheCounts = CatalogCountCache::get($root, 'niches_index_v2', $nicheCountContext);
+    $nicheCounts = is_array($cachedNicheCounts)
+        ? $cachedNicheCounts
+        : $repository->countOnlineByNiches(array_column($visibleNiches, 'slug'), $nicheDirectoryFilters);
+    if (!is_array($cachedNicheCounts)) {
+        CatalogCountCache::put($root, 'niches_index_v2', $nicheCountContext, $nicheCounts);
+    }
+    $pageTitle = $translator->get('niches.page_title', ['site_name' => $siteAppearance['site_name']]);
+    $pageDescription = $translator->get('niches.page_description', ['site_name' => $siteAppearance['site_name']]);
+    $pageCanonical = $siteUrl->absolute('niches/');
+    $pageRobots = $visibleNiches !== [] && !$nicheDirectoryRandom ? 'index,follow' : 'noindex,follow';
+    require $root . '/templates/niches.php';
     exit;
 }
 
@@ -275,12 +619,17 @@ if (isset($_GET['widget'])) {
     $widgetCapabilities = $provider?->capabilities();
     $playerOptions = [
         'offline_fallback' => $catalog['offline_fallbacks'][$routeProvider] ?? 'profile',
-        'click_through_url' => $siteUrl->absolute('public/?' . http_build_query([
+    ];
+    // Random Cam has its own explicit Join Chat CTA. Do not inject an internal
+    // click-through URL into third-party widgets: some widgets can navigate
+    // their iframe to that URL automatically, producing a nested LCF page.
+    if ($sourcePage !== 'random') {
+        $playerOptions['click_through_url'] = $siteUrl->absolute('public/?' . http_build_query([
             'go' => $performer['username'] ?? '',
             'provider' => $performer['provider'] ?? '',
             'source' => $sourcePage,
-        ])),
-    ];
+        ]));
+    }
     $widgetEligible = $performer
         && (int) $performer['is_online'] === 1
         && (bool) $config->get('player.enabled', true)
@@ -411,9 +760,11 @@ if (isset($_GET['go'])) {
     $provider = $performer ? ProviderFactory::make((string) $performer['provider'], $config, $root) : null;
     $providerCapabilities = $provider?->capabilities();
 
+    $randomOutbound = $sourcePage === 'random';
     if ($performer
-        && (int) $performer['is_online'] === 1
-        && (!$providerCapabilities?->roomStatus
+        && ($randomOutbound || (int) $performer['is_online'] === 1)
+        && ($randomOutbound
+            || !$providerCapabilities?->roomStatus
             || !$blockNonPublicRooms
             || ($performer['room_status'] ?? 'unknown') === 'public')
         && $provider?->isRoomUrlAllowed($roomUrl)
@@ -431,7 +782,11 @@ if (isset($_GET['go'])) {
         exit;
     }
 
-    header('Location: ' . ($performer ? $profileUrl($performer['provider'], $performer['username']) : $catalogBackUrl));
+    if ($sourcePage === 'random') {
+        header('Location: ' . $siteUrl->path($randomSlug . '/'));
+    } else {
+        header('Location: ' . ($performer ? $profileUrl($performer['provider'], $performer['username']) : $catalogBackUrl));
+    }
     exit;
 }
 
@@ -461,6 +816,7 @@ if (isset($_GET['model'])) {
     ]);
     $playerFrameUrl = null;
     $playerFallbackUrl = null;
+    $playerRequiresFrameMessage = false;
     if ($player?->mode === ProviderPlayer::MODE_SCRIPT) {
         $playerFrameUrl = '?' . http_build_query([
             'widget' => '1',
@@ -468,6 +824,7 @@ if (isset($_GET['model'])) {
             'model' => $performer['username'],
             'source' => $sourcePage,
         ]);
+        $playerRequiresFrameMessage = true;
     } elseif ($player?->mode === ProviderPlayer::MODE_IFRAME) {
         $playerFrameUrl = $player->url;
     } elseif ($player?->mode === ProviderPlayer::MODE_HLS && $provider->isEmbedUrlAllowed($player->url)) {
@@ -779,7 +1136,9 @@ $pageUrl = static function (int $page) use ($filters, $perPage, $showProviderFil
         ], static fn (mixed $value): bool => $value !== '');
     }
 
-    $base = $activeLanding !== null ? $siteUrl->landing((string) $activeLanding['slug']) : $siteUrl->path();
+    $base = $activeLanding !== null
+        ? (($activeLanding['route_type'] ?? '') === 'niche' ? $siteUrl->niche((string) $activeLanding['slug']) : $siteUrl->landing((string) $activeLanding['slug']))
+        : $siteUrl->path();
     return $base . ($query ? '?' . http_build_query($query) : '');
 };
 $tagPageUrl = static function (int $page, string $cursor, string $direction) use ($filters, $perPage, $showProviderFilter, $siteUrl): string {
@@ -819,7 +1178,9 @@ $pageDescription = ($activeLanding['description'] ?? '') !== ''
     ? SafeMarkdown::interpolate((string) $activeLanding['description'], $landingVariables)
     : $siteAppearance['hero_intro'];
 $pageCanonical = $activeLanding !== null
-    ? $siteUrl->absolute('cams/' . $activeLanding['slug'] . '/' . ($currentPage > 1 ? '?page=' . $currentPage : ''))
+    ? (($activeLanding['route_type'] ?? '') === 'niche'
+        ? $siteUrl->absolute('niches/' . $activeLanding['slug'] . '/' . ($currentPage > 1 ? '?page=' . $currentPage : ''))
+        : $siteUrl->absolute('cams/' . $activeLanding['slug'] . '/' . ($currentPage > 1 ? '?page=' . $currentPage : '')))
     : $siteUrl->absolute();
 $landingHasOverrides = $activeLanding !== null && array_intersect(
     array_keys($_GET),

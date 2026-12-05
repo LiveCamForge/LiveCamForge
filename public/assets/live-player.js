@@ -1,10 +1,14 @@
-document.querySelectorAll('[data-live-player]').forEach((player) => {
+(() => {
+    const initPlayer = (player) => {
+        if (!player || player.dataset.livePlayerInitialized === '1') return;
+        player.dataset.livePlayerInitialized = '1';
     const frame = player.querySelector('[data-player-frame]');
     const primaryVideo = player.querySelector('[data-player-video]');
     const fallbackVideo = player.querySelector('[data-player-fallback-video]');
     const fallback = player.querySelector('[data-player-fallback]');
     const timeout = Number.parseInt(player.dataset.timeout || '8000', 10);
     const fallbackTimeout = Number.parseInt(player.dataset.fallbackTimeout || player.dataset.timeout || '8000', 10);
+    const disableTimeout = player.dataset.disableTimeout === '1';
 
     let state = 'loading';
     let timer = null;
@@ -39,6 +43,7 @@ document.querySelectorAll('[data-live-player]').forEach((player) => {
         stopVideo(primaryVideo);
         stopVideo(fallbackVideo);
         if (fallback) fallback.hidden = false;
+        player.dispatchEvent(new CustomEvent('lcf-player-failed', { bubbles: true }));
     };
 
     const showPlayer = (activePlayer) => {
@@ -101,7 +106,7 @@ document.querySelectorAll('[data-live-player]').forEach((player) => {
         if (primaryVideo) primaryVideo.hidden = true;
         fallbackVideo.hidden = false;
         player.classList.add('player-using-fallback');
-        timer = window.setTimeout(showFinalFallback, Math.max(2000, fallbackTimeout));
+        if (!disableTimeout) timer = window.setTimeout(showFinalFallback, Math.max(2000, fallbackTimeout));
         startHls(fallbackVideo, fallbackVideo.dataset.src, showFinalFallback);
     };
 
@@ -115,7 +120,7 @@ document.querySelectorAll('[data-live-player]').forEach((player) => {
     }
 
     if (primaryVideo?.dataset.src) {
-        timer = window.setTimeout(showFinalFallback, Math.max(2000, timeout));
+        if (!disableTimeout) timer = window.setTimeout(showFinalFallback, Math.max(2000, timeout));
         startHls(primaryVideo, primaryVideo.dataset.src, showFinalFallback);
         return;
     }
@@ -125,13 +130,54 @@ document.querySelectorAll('[data-live-player]').forEach((player) => {
         return;
     }
 
-    // An iframe load is not enough to prove that a cross-origin player works.
-    // The local provider wrapper confirms readiness with postMessage.
+    // For iframe-based providers (including our same-origin script wrapper), the
+    // browser can prove that the iframe document loaded, but it cannot reliably
+    // prove that a third-party video inside it is actually playing. A previous
+    // Random Cam implementation waited for provider-specific postMessage events;
+    // several valid widgets never emit one, which produced a false failure over
+    // every working stream. Treat iframe load as READY. If the provider later shows
+    // an offline/black widget, the user can use "Cam not working?" to skip it.
     window.addEventListener('message', handleFrameMessage);
-    timer = window.setTimeout(startHlsFallback, Math.max(2000, timeout));
+    if (!disableTimeout) timer = window.setTimeout(startHlsFallback, Math.max(2000, timeout));
     frame.addEventListener('load', () => {
-        if (state === 'loading') player.classList.add('player-loaded');
+        if (state !== 'loading') return;
+        player.classList.add('player-loaded');
+        showPlayer(frame);
     }, { once: true });
     frame.addEventListener('error', startHlsFallback, { once: true });
     frame.src = frame.dataset.src;
-});
+
+        player._liveCamForgeDestroy = () => {
+            clearTimer();
+            window.removeEventListener('message', handleFrameMessage);
+            if (frame) frame.removeAttribute('src');
+            destroyHls();
+            stopVideo(primaryVideo);
+            stopVideo(fallbackVideo);
+            delete player._liveCamForgeDestroy;
+            delete player.dataset.livePlayerInitialized;
+        };
+    };
+
+    const destroy = (root = document) => {
+        const players = [];
+        if (root.matches?.('[data-live-player]')) players.push(root);
+        root.querySelectorAll?.('[data-live-player]').forEach((player) => players.push(player));
+        players.forEach((player) => {
+            if (typeof player._liveCamForgeDestroy === 'function') player._liveCamForgeDestroy();
+            else {
+                const frame = player.querySelector('[data-player-frame]');
+                if (frame) frame.removeAttribute('src');
+                player.querySelectorAll('video').forEach((video) => { video.pause(); video.removeAttribute('src'); video.load(); });
+            }
+        });
+    };
+
+    const init = (root = document) => {
+        if (root.matches?.('[data-live-player]')) initPlayer(root);
+        root.querySelectorAll?.('[data-live-player]').forEach(initPlayer);
+    };
+
+    window.LiveCamForgePlayer = { init, destroy };
+    init(document);
+})();

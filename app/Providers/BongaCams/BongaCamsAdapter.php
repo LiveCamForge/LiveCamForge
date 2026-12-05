@@ -83,8 +83,9 @@ final class BongaCamsAdapter implements ProviderInterface
     public function player(array $performer, array $options = []): ?ProviderPlayer
     {
         $username = trim((string) ($performer['username'] ?? ''));
+        $displayName = trim((string) ($performer['display_name'] ?? '')) ?: $username;
         $streamUrl = trim((string) ($performer['embed_url'] ?? ''));
-        if ($username === '' || !$this->isStreamUrlAllowed($streamUrl)) {
+        if ($displayName === '' || !$this->isStreamUrlAllowed($streamUrl)) {
             return null;
         }
 
@@ -102,7 +103,8 @@ final class BongaCamsAdapter implements ProviderInterface
         $queryParams = [
             'c' => $this->campaignId(),
             'type' => 'embed_chat',
-            'models' => [$username],
+            // BongaCash embed_chat expects the public model display name, not the API username/provider id.
+            'models' => [$displayName],
             'model_offline' => $providerFallback,
         ];
         if ($this->playerMode() === 'stream_only') {
@@ -207,10 +209,17 @@ final class BongaCamsAdapter implements ProviderInterface
     {
         $host = strtolower((string) parse_url($url, PHP_URL_HOST));
         $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        $path = (string) parse_url($url, PHP_URL_PATH);
 
-        return $scheme === 'https'
-            && ($host === 'bongacams.com' || str_ends_with($host, '.bongacams.com'))
-            && filter_var($url, FILTER_VALIDATE_URL) !== false;
+        if ($scheme !== 'https' || filter_var($url, FILTER_VALIDATE_URL) === false) {
+            return false;
+        }
+
+        if ($host === 'bngprm.com' && $path === '/promo.php') {
+            return true;
+        }
+
+        return $host === 'bongacams.com' || str_ends_with($host, '.bongacams.com');
     }
 
     public function isMediaUrlAllowed(string $url): bool
@@ -265,14 +274,13 @@ final class BongaCamsAdapter implements ProviderInterface
         $profileImages = is_array($row['profile_images'] ?? null) ? $row['profile_images'] : [];
         $liveImages = is_array($row['live_images'] ?? null) ? $row['live_images'] : [];
         $streamUrl = trim((string) ($row['stream_feed_url'] ?? ''));
-        $roomUrl = '#';
-        foreach (['chat_url', 'profile_page_url', 'chat_url_on_home_page'] as $roomField) {
-            $candidate = trim((string) ($row[$roomField] ?? ''));
-            if ($this->isRoomUrlAllowed($candidate)) {
-                $roomUrl = $candidate;
-                break;
-            }
-        }
+        $displayName = trim((string) ($row['display_name'] ?? '')) ?: $username;
+
+        // BongaCash direct links expect the public model display name in models[],
+        // which can differ from the API username/provider id.
+        $roomUrl = 'https://bngprm.com/promo.php?type=direct_link&v=2'
+            . '&c=' . $this->campaignId()
+            . '&models[]=' . rawurlencode($displayName);
         $imageUrl = null;
         foreach (['thumbnail_image_big', 'profile_image', 'thumbnail_image_medium'] as $imageField) {
             $candidate = trim((string) ($profileImages[$imageField] ?? ''));
@@ -300,7 +308,7 @@ final class BongaCamsAdapter implements ProviderInterface
             provider: $this->name(),
             providerId: $username,
             username: $username,
-            displayName: trim((string) ($row['display_name'] ?? '')) ?: $username,
+            displayName: $displayName,
             gender: $this->normalizeGender($row['gender'] ?? null),
             age: $this->normalizeAge($row['display_age'] ?? null),
             imageUrl: $imageUrl,

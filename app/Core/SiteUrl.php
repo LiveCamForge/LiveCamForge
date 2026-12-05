@@ -54,6 +54,16 @@ final class SiteUrl
         return $this->path('cams/' . rawurlencode($slug) . '/');
     }
 
+    public function niches(): string
+    {
+        return $this->path('niches/');
+    }
+
+    public function niche(string $slug): string
+    {
+        return $this->path('niches/' . rawurlencode($slug) . '/');
+    }
+
     public function model(string $provider, string $username): string
     {
         return $this->path('model/' . rawurlencode($provider) . '/' . rawurlencode($username) . '/');

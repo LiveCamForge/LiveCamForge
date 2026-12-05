@@ -58,3 +58,7 @@ Tag-filtered catalog pages intentionally avoid an expensive exact result count. 
 3. Check `innodb_buffer_pool_size` and `max_allowed_packet`.
 4. Identify whether time is upstream, SQL selection, persistence or rendering.
 5. Change one variable at a time and retain a baseline.
+
+## Niche discovery
+
+Niche matching is intentionally moved out of the public request path. During performer sync, LiveCamForge rebuilds the affected provider rows in `niche_performers`; editing a niche rebuilds memberships once from the current online catalog. Public niche catalogs then use an indexed `EXISTS` lookup, while `/niches/` obtains all live counts from one grouped query and caches the result with the catalog cache revision. This avoids scanning JSON tags for every public niche request and prevents N+1 count queries as the number of niches grows.

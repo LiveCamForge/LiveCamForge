@@ -1,40 +1,13 @@
-# LiveCamForge 1.0.1
-[![Latest Release](https://img.shields.io/github/v/release/LiveCamForge/LiveCamForge)](https://github.com/LiveCamForge/LiveCamForge/releases)
-[![License](https://img.shields.io/github/license/LiveCamForge/LiveCamForge)](https://github.com/LiveCamForge/LiveCamForge/blob/main/LICENSE)
-[![GitHub Discussions](https://img.shields.io/badge/discussions-enabled-blue)](https://github.com/LiveCamForge/LiveCamForge/discussions)
-[![GitHub stars](https://img.shields.io/github/stars/LiveCamForge/LiveCamForge)](https://github.com/LiveCamForge/LiveCamForge)
+# LiveCamForge 1.1.0
+Release 1.1.0 adds a configurable, dismissible adblock compatibility notice across the public pages. See [upgrade notes](docs/UPGRADE_1.1.0.md).
+RC4: independent Catalog/Random providers, niche-filtered Random and shared navigation. See [upgrade notes](docs/UPGRADE_1.1.0-RC4.md).
 
-> Build your own multi-provider adult live cam discovery and affiliate site.
+> Build your own multi-provider live cam discovery and affiliate site.
 
 
-LiveCamForge is an open-source PHP/MySQL application for building a multi-provider adult live cam discovery and affiliate website. It normalizes different provider feeds into one catalog and provides public discovery pages, provider-specific players, affiliate redirects, optional conversion tracking, SEO landing pages, geographic safeguards and an administrator interface.
+LiveCamForge is an open-source PHP/MySQL application for building a multi-provider live-cam discovery website. It normalizes different provider feeds into one catalog and provides public discovery pages, provider-specific players, affiliate redirects, optional conversion tracking, SEO landing pages, geographic safeguards and an administrator interface.
 
 LiveCamForge does not host or retransmit provider content. It uses the feeds, images, streams, widgets and destination URLs made available by the integrations you configure.
-
-## Demo
-
-Try the public demonstration:
-
-https://demo.livecamforge.com
-
-The public demo includes:
-- multi-provider performer catalog;
-- filters and discovery pages;
-- performer detail pages;
-- responsive public interface.
-
-### Administration demo
-
-You can also explore the LiveCamForge administration panel with the demo account.
-
-URL:
-https://demo.livecamforge.com/admin
-
-Demo credentials:
-
-Username: admin
-
-Password: adminadminadmin
 
 ## Included integrations
 
@@ -44,6 +17,7 @@ Direct integrations currently include Chaturbate, BongaCams, CAM4, LiveJasmin an
 
 - multi-provider or single-provider public catalog;
 - filters for provider, performer type, country, age, tags and room state;
+- configurable multi-provider Niches with precomputed matching, a public discovery directory and SEO-ready niche pages;
 - provider-specific player modes and affiliate redirects;
 - manual Admin synchronization plus scheduled/cron and optional CLI workflows, with locking and history;
 - optional conversion attribution, postback endpoints and CAM4/TUNE polling;
@@ -51,6 +25,7 @@ Direct integrations currently include Chaturbate, BongaCams, CAM4, LiveJasmin an
 - SEO landing manager, optimized bundled discovery pages, performer recruitment and optional webmaster recruitment, plus sitemap, robots and canonical URLs;
 - configurable retention, geo restrictions and media policies;
 - themes, branding and homepage content from Admin;
+- configurable, non-blocking adblock warning with optional playback-error trigger;
 - performance diagnostics for catalog requests and provider syncs.
 
 ## Requirements

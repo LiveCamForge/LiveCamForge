@@ -4,6 +4,12 @@
     <?php foreach ($sitemapLandings as $landing): ?>
         <url><loc><?= e($siteUrl->absolute('cams/' . $landing['slug'] . '/')) ?></loc><?php if (!empty($landing['updated_at'])): ?><lastmod><?= e(date('c', strtotime((string) $landing['updated_at']))) ?></lastmod><?php endif; ?><changefreq>hourly</changefreq><priority>0.8</priority></url>
     <?php endforeach; ?>
+    <?php if ($navigationNiches !== []): ?>
+        <url><loc><?= e($siteUrl->absolute('niches/')) ?></loc><changefreq>daily</changefreq><priority>0.8</priority></url>
+    <?php endif; ?>
+    <?php foreach ($sitemapNiches as $niche): ?>
+        <url><loc><?= e($siteUrl->absolute('niches/' . $niche['slug'] . '/')) ?></loc><?php if (!empty($niche['updated_at'])): ?><lastmod><?= e(date('c', strtotime((string) $niche['updated_at']))) ?></lastmod><?php endif; ?><changefreq>hourly</changefreq><priority>0.8</priority></url>
+    <?php endforeach; ?>
     <?php if ($recruitmentEnabled && (bool) $config->get('recruitment.models.index', true)): ?>
         <url><loc><?= e($siteUrl->absolute('become-a-model/')) ?></loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
     <?php endif; ?>

@@ -678,6 +678,79 @@ final class PerformerRepository
         )));
     }
 
+    public function randomPopularOnline(array $filters = [], array $excludeIds = [], int $poolSize = 50): ?array
+    {
+        [$where, $params] = $this->buildFilters($filters);
+        $excludeIds = array_values(array_unique(array_filter(array_map('intval', $excludeIds), static fn (int $id): bool => $id > 0)));
+        if ($excludeIds !== []) {
+            $excludePlaceholders = [];
+            foreach (array_slice($excludeIds, -50) as $index => $id) {
+                $placeholder = 'popular_random_exclude_' . $index;
+                $excludePlaceholders[] = ':' . $placeholder;
+                $params[$placeholder] = $id;
+            }
+            $where[] = 'id NOT IN (' . implode(', ', $excludePlaceholders) . ')';
+        }
+
+        $poolSize = max(1, min(500, $poolSize));
+        $sql = 'SELECT id FROM performers WHERE ' . implode(' AND ', $where)
+            . ' ORDER BY watch_sort_score DESC, id DESC LIMIT ' . $poolSize;
+        $statement = $this->pdo->prepare($sql);
+        $statement->execute($params);
+        $ids = array_map('intval', $statement->fetchAll(PDO::FETCH_COLUMN));
+        if ($ids === []) {
+            return null;
+        }
+
+        $id = $ids[random_int(0, count($ids) - 1)];
+        $rowStatement = $this->pdo->prepare('SELECT * FROM performers WHERE id = :id LIMIT 1');
+        $rowStatement->execute(['id' => $id]);
+        $row = $rowStatement->fetch();
+        return is_array($row) ? $row : null;
+    }
+
+    public function randomOnline(array $filters = [], array $excludeIds = []): ?array
+    {
+        [$where, $params] = $this->buildFilters($filters);
+        $excludeIds = array_values(array_unique(array_filter(array_map('intval', $excludeIds), static fn (int $id): bool => $id > 0)));
+        if ($excludeIds !== []) {
+            $excludePlaceholders = [];
+            foreach (array_slice($excludeIds, -50) as $index => $id) {
+                $placeholder = 'random_exclude_' . $index;
+                $excludePlaceholders[] = ':' . $placeholder;
+                $params[$placeholder] = $id;
+            }
+            $where[] = 'id NOT IN (' . implode(', ', $excludePlaceholders) . ')';
+        }
+
+        $bounds = $this->pdo->query('SELECT MIN(id) AS min_id, MAX(id) AS max_id FROM performers')->fetch();
+        $minimumId = (int) ($bounds['min_id'] ?? 0);
+        $maximumId = (int) ($bounds['max_id'] ?? 0);
+        if ($minimumId <= 0 || $maximumId < $minimumId) {
+            return null;
+        }
+
+        $pivot = random_int($minimumId, $maximumId);
+        foreach ([['>=', 'ASC'], ['<', 'ASC']] as [$comparison, $direction]) {
+            $queryParams = $params;
+            $queryParams['random_pivot'] = $pivot;
+            $sql = 'SELECT id FROM performers WHERE ' . implode(' AND ', $where)
+                . ' AND id ' . $comparison . ' :random_pivot ORDER BY id ' . $direction . ' LIMIT 1';
+            $statement = $this->pdo->prepare($sql);
+            $statement->execute($queryParams);
+            $id = (int) ($statement->fetchColumn() ?: 0);
+            if ($id <= 0) {
+                continue;
+            }
+            $rowStatement = $this->pdo->prepare('SELECT * FROM performers WHERE id = :id LIMIT 1');
+            $rowStatement->execute(['id' => $id]);
+            $row = $rowStatement->fetch();
+            return is_array($row) ? $row : null;
+        }
+
+        return null;
+    }
+
     public function countOnline(array $filters = []): int
     {
         [$where, $params] = $this->buildFilters($filters);
@@ -719,6 +792,52 @@ final class PerformerRepository
         PerformanceProfiler::stop('catalog.count_query');
 
         return $count;
+    }
+
+    /**
+     * Count visible online performers for several niches with one grouped query.
+     * Uses the same catalog visibility rules as countOnline(), so directory
+     * counters match the total shown after opening a niche.
+     *
+     * @param list<string> $slugs
+     * @return array<string,int>
+     */
+    public function countOnlineByNiches(array $slugs, array $filters = []): array
+    {
+        $slugs = array_values(array_unique(array_filter(
+            array_map(static fn (mixed $slug): string => strtolower(trim((string) $slug)), $slugs),
+            static fn (string $slug): bool => preg_match('/^[a-z0-9][a-z0-9-]{0,60}$/', $slug) === 1
+        )));
+        $counts = array_fill_keys($slugs, 0);
+        if ($slugs === []) {
+            return $counts;
+        }
+
+        unset($filters['niche']);
+        [$where, $params] = $this->buildFilters($filters);
+        $slugPlaceholders = [];
+        foreach ($slugs as $index => $slug) {
+            $placeholder = 'niche_count_slug_' . $index;
+            $slugPlaceholders[] = ':' . $placeholder;
+            $params[$placeholder] = $slug;
+        }
+
+        PerformanceProfiler::start('catalog.niche_counts_query');
+        $statement = $this->pdo->prepare(
+            'SELECT np.niche_slug, COUNT(*) AS total FROM niche_performers np '
+            . 'WHERE np.niche_slug IN (' . implode(', ', $slugPlaceholders) . ') '
+            . 'AND EXISTS (SELECT 1 FROM performers '
+            . 'WHERE performers.provider = np.provider AND performers.provider_id = np.provider_id '
+            . 'AND ' . implode(' AND ', $where) . ') '
+            . 'GROUP BY np.niche_slug'
+        );
+        $statement->execute($params);
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $counts[(string) $row['niche_slug']] = (int) $row['total'];
+        }
+        PerformanceProfiler::stop('catalog.niche_counts_query');
+
+        return $counts;
     }
 
     /** Return countries represented by online performers in the current catalog scope. */
@@ -922,6 +1041,27 @@ final class PerformerRepository
         return $statement->fetchAll();
     }
 
+    public function findById(
+        int $id,
+        array $geoCodes = [],
+        bool $hideRestrictedWhenUnknown = false
+    ): ?array
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        $params = ['id' => $id];
+        $geoWhere = $this->geoVisibilitySql($geoCodes, $hideRestrictedWhenUnknown, $params, 'id_geo');
+        $genderScope = $this->genderScopeSql($params, 'id_gender');
+        $statement = $this->pdo->prepare(
+            'SELECT * FROM performers WHERE id = :id ' . $genderScope . $geoWhere . ' LIMIT 1'
+        );
+        $statement->execute($params);
+        $performer = $statement->fetch();
+
+        return is_array($performer) ? $performer : null;
+    }
+
     public function findByUsername(
         string $provider,
         string $username,
@@ -1031,6 +1171,10 @@ final class PerformerRepository
             $this->genderScopeSql($params, 'catalog_gender')
         ) ?? '1 = 0');
         if (!empty($filters['provider'])) {
+            if (isset($filters['providers']) && is_array($filters['providers'])
+                && !in_array($filters['provider'], $filters['providers'], true)) {
+                $where[] = '1 = 0';
+            }
             $where[] = 'provider = :provider_filter';
             $params['provider_filter'] = $filters['provider'];
         } elseif (!empty($filters['providers']) && is_array($filters['providers'])) {
@@ -1060,6 +1204,11 @@ final class PerformerRepository
         if (!empty($filters['tag'])) {
             $where[] = 'tags_json LIKE :tag_json';
             $params['tag_json'] = '%"' . $filters['tag'] . '"%';
+        }
+        if (!empty($filters['niche']) && preg_match('/^[a-z0-9][a-z0-9-]{0,60}$/', (string) $filters['niche']) === 1) {
+            $where[] = 'EXISTS (SELECT 1 FROM niche_performers np WHERE np.niche_slug = :niche_slug '
+                . 'AND np.provider = performers.provider AND np.provider_id = performers.provider_id)';
+            $params['niche_slug'] = (string) $filters['niche'];
         }
         if (!empty($filters['age'])) {
             [$minimumAge, $maximumAge] = match ($filters['age']) {

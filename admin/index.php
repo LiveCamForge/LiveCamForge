@@ -28,9 +28,11 @@ use LiveCamForge\Repositories\ConversionSyncRunRepository;
 use LiveCamForge\Repositories\SettingsRepository;
 use LiveCamForge\Repositories\SyncRunRepository;
 use LiveCamForge\Repositories\TrafficLandingRepository;
+use LiveCamForge\Repositories\NicheRepository;
 use LiveCamForge\Services\SyncProviders;
 use LiveCamForge\Services\BrandAssetStorage;
 use LiveCamForge\Services\CatalogCountCache;
+use LiveCamForge\Services\NicheMembershipService;
 use LiveCamForge\Services\CrakRevenueAuthorization;
 use LiveCamForge\Postbacks\LiveJasminPostbackHandler;
 use LiveCamForge\Postbacks\StripchatPostbackHandler;
@@ -154,6 +156,8 @@ $conversionRuns = new ConversionSyncRunRepository($pdo);
 $runs = new SyncRunRepository($pdo);
 $landingLanguages = $translator->available();
 $landingRepository = new TrafficLandingRepository($pdo, $config, array_keys($landingLanguages));
+$nicheRepository = new NicheRepository($pdo, $config, array_keys($landingLanguages));
+$nicheMemberships = new NicheMembershipService($pdo, $nicheRepository);
 $providerName = (string) $config->get('provider', 'demo');
 $providerNames = ProviderFactory::enabledNames($config);
 $availableProviderNames = array_values(array_filter(
@@ -229,7 +233,7 @@ foreach ($providerNames as $name) {
     $providerLabels[$name] = ProviderFactory::make($name, $config, $root)->displayName();
 }
 $catalogSettings = new CatalogSettings($settings, $config, $providerNames);
-$adminSection = in_array($_GET['section'] ?? '', ['operations', 'configuration', 'catalog', 'landings', 'conversions', 'appearance'], true)
+$adminSection = in_array($_GET['section'] ?? '', ['operations', 'configuration', 'catalog', 'landings', 'niches', 'conversions', 'appearance'], true)
     ? (string) $_GET['section']
     : 'operations';
 $notice = isset($_SESSION['admin_notice']) && is_array($_SESSION['admin_notice']) ? $_SESSION['admin_notice'] : null;
@@ -242,12 +246,12 @@ function e(mixed $value): string
 
 function redirectToAdmin(string $section = 'operations', string $edit = ''): never
 {
-    if (!in_array($section, ['configuration', 'catalog', 'landings', 'conversions', 'appearance'], true)) {
+    if (!in_array($section, ['configuration', 'catalog', 'landings', 'niches', 'conversions', 'appearance'], true)) {
         header('Location: ./');
         exit;
     }
     $target = '?section=' . rawurlencode($section);
-    if ($section === 'landings' && $edit !== '') {
+    if (in_array($section, ['landings', 'niches'], true) && $edit !== '') {
         $target .= '&edit=' . rawurlencode($edit);
     }
     header('Location: ' . $target);
@@ -256,7 +260,7 @@ function redirectToAdmin(string $section = 'operations', string $edit = ''): nev
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
-    $returnSection = in_array($_POST['return_section'] ?? '', ['configuration', 'catalog', 'landings', 'conversions', 'appearance'], true)
+    $returnSection = in_array($_POST['return_section'] ?? '', ['configuration', 'catalog', 'landings', 'niches', 'conversions', 'appearance'], true)
         ? (string) $_POST['return_section']
         : 'operations';
     if (!$auth->verifyCsrf($_POST['csrf_token'] ?? null)) {
@@ -523,7 +527,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'save_appearance' && $auth->check()) {
         try {
+            $experienceValues = (new LiveCamForge\Core\ExperienceProviders($settings, $providerNames))->validated($_POST);
             $appearanceSettings->save($_POST);
+            $settings->setMany($experienceValues);
+            CatalogCountCache::invalidate($root);
 
             foreach (['logo', 'favicon'] as $kind) {
                 $key = 'branding.' . $kind . '_file';
@@ -686,6 +693,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    if ($action === 'save_niche' && $auth->check()) {
+        try {
+            $pdo->beginTransaction();
+            $savedSlug = $nicheRepository->save($_POST, $providerNames);
+            $nicheMemberships->rebuildAllFromDatabase();
+            $pdo->commit();
+            CatalogCountCache::invalidate($root);
+            $_SESSION['admin_notice'] = ['type' => 'success', 'message' => $translator->get('admin.niches.saved')];
+            redirectToAdmin('niches', $savedSlug);
+        } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $_SESSION['admin_notice'] = ['type' => 'error', 'message' => $translator->get('admin.niches.error', ['message' => $exception->getMessage()])];
+            redirectToAdmin('niches', trim((string) ($_POST['original_slug'] ?? 'new')) ?: 'new');
+        }
+    }
+
+    if ($action === 'delete_niche' && $auth->check()) {
+        try {
+            $pdo->beginTransaction();
+            $nicheRepository->delete(strtolower(trim((string) ($_POST['slug'] ?? ''))));
+            $nicheMemberships->rebuildAllFromDatabase();
+            $pdo->commit();
+            CatalogCountCache::invalidate($root);
+            $_SESSION['admin_notice'] = ['type' => 'success', 'message' => $translator->get('admin.niches.deleted')];
+        } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $_SESSION['admin_notice'] = ['type' => 'error', 'message' => $translator->get('admin.niches.error', ['message' => $exception->getMessage()])];
+        }
+        redirectToAdmin('niches');
+    }
+
     if ($action === 'test_postback' && $auth->check()) {
         try {
             $testProvider = strtolower(trim((string) ($_POST['provider'] ?? '')));
@@ -799,6 +841,7 @@ $configured = $auth->isConfigured();
 $authenticated = $auth->check();
 $csrfToken = $auth->csrfToken();
 $siteAppearance = $appearanceSettings->values();
+$experienceProviders = (new LiveCamForge\Core\ExperienceProviders($settings, $providerNames))->values($catalogSettings->values());
 
 // Admin-only previews let special recruitment pages be reviewed before publication.
 $specialPreview = strtolower(trim((string) ($_GET['preview'] ?? '')));
@@ -855,6 +898,9 @@ $recruitmentEdit = false;
 $webmasterRecruitmentEdit = false;
 $landingCountryOptions = [];
 $landingEditSlug = strtolower(trim((string) ($_GET['edit'] ?? '')));
+$nicheRecords = [];
+$nicheCounts = [];
+$nicheEdit = null;
 if ($authenticated) {
     if (in_array($adminSection, ['configuration', 'conversions'], true)) {
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
@@ -958,6 +1004,10 @@ if ($authenticated) {
             CatalogCountCache::put($root, 'landings', $landingCacheContext, $landingCounts);
         }
     }
+    if ($adminSection === 'niches') {
+        $nicheRecords = $nicheRepository->records();
+        $nicheCounts = $nicheMemberships->counts(array_keys($nicheRecords));
+    }
     if ($landingEditSlug === 'recruitment') {
         $recruitmentEdit = true;
     } elseif ($landingEditSlug === 'webmaster-recruitment') {
@@ -980,6 +1030,23 @@ if ($authenticated) {
         $landingEdit = $landingRecords[$landingEditSlug] ?? null;
     } elseif ($adminSection === 'landings' && $landingRecords !== []) {
         $landingEdit = reset($landingRecords) ?: null;
+    }
+
+    if ($adminSection === 'niches') {
+        if ($landingEditSlug === 'new') {
+            $content = [];
+            foreach (array_keys($landingLanguages) as $locale) {
+                $content[$locale] = ['title'=>'','heading'=>'','description'=>'','eyebrow'=>'Niche','intro'=>'','body'=>'','faq'=>[]];
+            }
+            $nicheEdit = [
+                'slug'=>'','enabled'=>false,'index'=>false,'show_in_navigation'=>true,
+                'minimum_results'=>8,'sort_order'=>100,'mappings'=>[],'content'=>$content,
+            ];
+        } elseif ($landingEditSlug !== '') {
+            $nicheEdit = $nicheRecords[$landingEditSlug] ?? null;
+        } elseif ($nicheRecords !== []) {
+            $nicheEdit = reset($nicheRecords) ?: null;
+        }
     }
 }
 

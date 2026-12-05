@@ -15,9 +15,16 @@ RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 RewriteRule ^sitemap\.xml$ public/index.php?route=sitemap [L,QSA]
 RewriteRule ^robots\.txt$ public/index.php?route=robots [L,QSA]
 RewriteRule ^cams/([a-z0-9][a-z0-9-]{0,60})/?$ public/index.php?landing=$1 [L,QSA]
+RewriteRule ^niches/?$ public/index.php?route=niches [L,QSA]
+RewriteRule ^niches/([a-z0-9][a-z0-9-]{0,60})/?$ public/index.php?niche=$1 [L,QSA]
 RewriteRule ^model/([a-z0-9_-]+)/([^/]+)/?$ public/index.php?provider=$1&model=$2 [L,QSA,B]
 RewriteRule ^become-a-model/?$ public/index.php?route=recruitment [L,QSA]
 RewriteRule ^for-webmasters/?$ public/index.php?route=webmaster-recruitment [L,QSA]
+RewriteRule ^random-next/?$ public/index.php?route=random-next [L,QSA]
+RewriteRule ^random-go/?$ public/index.php?route=random-go [L,QSA]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^([a-z0-9][a-z0-9-]{0,60})/?$ public/index.php?route=experience&slug=$1 [L,QSA]
 RewriteRule ^become-a-model/([a-z0-9_-]+)/?$ recruitment-go.php?recruit_provider=$1 [L,QSA]
 
 <FilesMatch "^(local\.php|\.env)$">
